@@ -99,7 +99,26 @@ func generateFunction[I fmt.Stringer](a arch[I], s symbols, f *ssa.Func) (*Func[
 	e.startBlock("")
 	a.prologue(e, f)
 
-	blocks := slices.Collect(f.OrderedBlocks())
+	before, after := f.SplitAtEpilogue()
+	if err := generateBlocks(a, e, f, before); err != nil {
+		return nil, err
+	}
+
+	// every return block ends up here
+	e.startBlock(e.epilogueLabel(f))
+	a.epilogue(e, f)
+
+	// only blocks that stop the program come after the epilogue, so none of them looks at what follows
+	if err := generateBlocks(a, e, f, after); err != nil {
+		return nil, err
+	}
+
+	return e.fn, nil
+}
+
+// generateBlocks emits blocks one after another, where the last one has no next block since only the epilogue, or nothing,
+// follows it
+func generateBlocks[I fmt.Stringer](a arch[I], e *emitter[I], f *ssa.Func, blocks []*ssa.Block) error {
 	for i, b := range blocks {
 		// next is the block laid out right after b
 		var next *ssa.Block
@@ -110,7 +129,7 @@ func generateFunction[I fmt.Stringer](a arch[I], s symbols, f *ssa.Func) (*Func[
 		e.startBlock(e.blockLabel(f, b))
 		for _, v := range b.Values {
 			if err := a.value(e, v); err != nil {
-				return nil, err
+				return err
 			}
 		}
 
@@ -124,9 +143,5 @@ func generateFunction[I fmt.Stringer](a arch[I], s symbols, f *ssa.Func) (*Func[
 		a.terminator(e, f, b, next)
 	}
 
-	// every return block ends up here
-	e.startBlock(e.epilogueLabel(f))
-	a.epilogue(e, f)
-
-	return e.fn, nil
+	return nil
 }

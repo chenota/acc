@@ -99,6 +99,7 @@ var stagesAfterEscape = []stage{
 	{"lowerConstraints", lowerConstraints},
 	{allocateStage, allocate},
 	{"layoutFrame", layoutFrame},
+	{"layoutBlocks", layoutBlocks},
 }
 
 // runStages puts f through each of stages in order

@@ -2614,3 +2614,19 @@ func TestLowerClosurePtr_HandsTheEnvironmentToACopy(t *testing.T) {
 	assert.Equal(t, OpCopy, ptr.users[0].Op)
 	assert.Equal(t, LocRegister, ptr.users[0].Loc.Kind)
 }
+
+// TestLayoutBlocks_TerminateBlocksGoPastEpilogue covers a trap being laid out past the epilogue, even when its divide
+// sits in the arm reverse post-order puts first, leaving the last return to fall into the epilogue
+func TestLayoutBlocks_TerminateBlocksGoPastEpilogue(t *testing.T) {
+	f := requireFunc(t, requireBuildSSA(t, `
+		fun f (c bool, a int, b int) -> int { return if c { a * b } else { a / b }; }
+		fun main () -> int { return f(true, 1, 2); }
+	`), "f")
+
+	before, after := f.SplitAtEpilogue()
+	require.NotEmpty(t, before)
+	assert.Same(t, f.Entry, before[0], "the prologue falls into the entry block")
+	assert.Equal(t, BlockRet, before[len(before)-1].Kind, "the last return falls into the epilogue")
+	require.Len(t, after, 1)
+	assert.Equal(t, BlockTerminate, after[0].Kind)
+}

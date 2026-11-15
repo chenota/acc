@@ -81,6 +81,21 @@ func TestCodegen_Divide_TrapIsLaidOutAfterTheDivide(t *testing.T) {
 	assertContainsSeq(t, asm, div, stop)
 }
 
+func TestCodegen_Divide_TrapIsLaidOutPastTheEpilogue(t *testing.T) {
+	asm := requireGeneratesAssembly(t, `
+		fun f (c bool, a int, b int) -> int { return if c { a * b } else { a / b }; }
+		fun main () -> int { return f(true, 1, 2); }
+	`)
+
+	stop := requireOnly(t, asm, "ud2")
+	div := requireOnly(t, asm, "idivl")
+	mul := requireOnly(t, asm, "imull")
+
+	// both arms run on into the epilogue, and the trap waits past its ret where nothing falls into it
+	assertContainsSeq(t, asm, div, mul, "ret", stop)
+	assert.NotContains(t, instructions(asm), "jmp .Lf.ret", "the last return falls into the epilogue")
+}
+
 func TestCodegen_CalleeSavedSavedBeforeStackAdjust(t *testing.T) {
 	// caller keeps `a` in a callee-saved register across a call that passes arguments on the stack.
 	asm := requireGeneratesAssembly(t, `

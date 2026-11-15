@@ -161,6 +161,9 @@ type Func struct {
 	valueId int
 	blockId int
 
+	// how many blocks at the end of Blocks are laid out past the epilogue
+	pastEpilogue int
+
 	// memoized parameter escape summary
 	escapes []paramSummary
 	// set while f's summary is being computed

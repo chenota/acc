@@ -1025,7 +1025,6 @@ func (b *builder) genDivideCheck(divisor *Value) {
 	check.Kind = BlockIf
 	check.setControl(isZero)
 
-	// the failing arm comes first so that block order puts it after everything the passing arm leads to
 	fail := b.targetFunc.newBlock()
 	addEdge(check, fail)
 	pass := b.targetFunc.newBlock()
