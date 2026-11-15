@@ -1,6 +1,6 @@
 package ssa
 
-func lowerValueARM64(v *Value) bool {
+func lowerValueARM64(v *Value) {
 	switch v.Op {
 	case OpAdd:
 		v.Op = OpARM64ADD
@@ -16,17 +16,17 @@ func lowerValueARM64(v *Value) bool {
 		v.Op = OpARM64EORconst
 		v.Value = int32(1)
 	case OpEqual:
-		v.Op = OpARM64CSETEQ
+		lowerComparison(v, OpARM64CMP, OpARM64CSETEQ)
 	case OpNotEqual:
-		v.Op = OpARM64CSETNE
+		lowerComparison(v, OpARM64CMP, OpARM64CSETNE)
 	case OpLess:
-		v.Op = OpARM64CSETLT
+		lowerComparison(v, OpARM64CMP, OpARM64CSETLT)
 	case OpLessEqual:
-		v.Op = OpARM64CSETLE
+		lowerComparison(v, OpARM64CMP, OpARM64CSETLE)
 	case OpGreater:
-		v.Op = OpARM64CSETGT
+		lowerComparison(v, OpARM64CMP, OpARM64CSETGT)
 	case OpGreaterEqual:
-		v.Op = OpARM64CSETGE
+		lowerComparison(v, OpARM64CMP, OpARM64CSETGE)
 	case OpLiteral:
 		v.Op = OpARM64MOVconst
 	case OpLoad:
@@ -45,8 +45,5 @@ func lowerValueARM64(v *Value) bool {
 		v.Op = OpARM64BLR
 	case OpTermiante:
 		v.Op = OpARM64BRK
-	default:
-		return false
 	}
-	return true
 }

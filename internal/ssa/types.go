@@ -62,7 +62,7 @@ func (v *Value) IsAssociativeOp() bool {
 
 // NeedsRegister reports whether a value produces a result that occupies a physical register.
 func (v *Value) NeedsRegister() bool {
-	return !(v.Op.info().noResult || v.Type.IsSingleton())
+	return !(v.Op.info().noResult || v.Type.IsSingleton() || v.Type.IsFlags())
 }
 
 func (v *Value) Rematerializable() bool {

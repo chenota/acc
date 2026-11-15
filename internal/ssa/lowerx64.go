@@ -1,6 +1,6 @@
 package ssa
 
-func lowerValueX64(v *Value) bool {
+func lowerValueX64(v *Value) {
 	switch v.Op {
 	case OpAdd:
 		v.Op = OpX64ADD
@@ -16,17 +16,17 @@ func lowerValueX64(v *Value) bool {
 		v.Op = OpX64XORconst
 		v.Value = int32(1)
 	case OpEqual:
-		v.Op = OpX64SETE
+		lowerComparison(v, OpX64CMP, OpX64SETE)
 	case OpNotEqual:
-		v.Op = OpX64SETNE
+		lowerComparison(v, OpX64CMP, OpX64SETNE)
 	case OpLess:
-		v.Op = OpX64SETL
+		lowerComparison(v, OpX64CMP, OpX64SETL)
 	case OpLessEqual:
-		v.Op = OpX64SETLE
+		lowerComparison(v, OpX64CMP, OpX64SETLE)
 	case OpGreater:
-		v.Op = OpX64SETG
+		lowerComparison(v, OpX64CMP, OpX64SETG)
 	case OpGreaterEqual:
-		v.Op = OpX64SETGE
+		lowerComparison(v, OpX64CMP, OpX64SETGE)
 	case OpLiteral:
 		v.Op = OpX64MOVconst
 	case OpLoad:
@@ -45,8 +45,5 @@ func lowerValueX64(v *Value) bool {
 		v.Op = OpX64CALLclosure
 	case OpTermiante:
 		v.Op = OpX64UD2
-	default:
-		return false
 	}
-	return true
 }

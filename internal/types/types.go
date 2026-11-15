@@ -19,6 +19,7 @@ const (
 	KUntypedNil
 	KInt64
 	KBool
+	KFlags
 )
 
 // code pointer, environment pointer
@@ -97,6 +98,8 @@ func (t *Type) String() string {
 		return "int64"
 	case KBool:
 		return "bool"
+	case KFlags:
+		return "flags"
 	case KFunction:
 		params := make([]string, len(t.params))
 		for i := range t.params {
@@ -195,6 +198,14 @@ func (t *Type) Offset(i int) int {
 	return roundUp(offset, t.params[i].Align())
 }
 
+func (t *Type) IsFlags() bool {
+	if t == nil {
+		return false
+	}
+
+	return t.kind == KFlags
+}
+
 func (t *Type) IsUnit() bool {
 	if t == nil {
 		return false
@@ -253,6 +264,10 @@ func Function(params []*Type, result *Type) *Type {
 	}
 }
 
+func Flags() *Type {
+	return &Type{kind: KFlags}
+}
+
 func Unit() *Type {
 	return &Type{kind: KUnit}
 }
@@ -278,7 +293,7 @@ func UnitPointer() *Type {
 // Size returns the type's size in bytes
 func (t *Type) Size() int {
 	switch t.kind {
-	case KUnit:
+	case KUnit, KFlags:
 		return 0
 	case KBool:
 		return 1
@@ -302,7 +317,7 @@ func (t *Type) Size() int {
 // Align returns the address alignment the type requires, in bytes.
 func (t *Type) Align() int {
 	switch t.kind {
-	case KUnit, KBool:
+	case KUnit, KBool, KFlags:
 		return 1
 	case KInt:
 		return 4

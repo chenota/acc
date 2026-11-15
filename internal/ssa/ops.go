@@ -48,12 +48,13 @@ const (
 	OpX64IDIV // signed divide of Args[0] by Args[1]
 	OpX64NEG
 	OpX64XORconst // xor of Args[0] with the int32 in Value
-	OpX64SETE     // compares Args[0] with Args[1], true when equal
-	OpX64SETNE    // compares Args[0] with Args[1], true when not equal
-	OpX64SETL     // compares Args[0] with Args[1], true when signed less
-	OpX64SETLE    // compares Args[0] with Args[1], true when signed less or equal
-	OpX64SETG     // compares Args[0] with Args[1], true when signed greater
-	OpX64SETGE    // compares Args[0] with Args[1], true when signed greater or equal
+	OpX64CMP      // compares Args[0] with Args[1], leaving the outcome in the flags
+	OpX64SETE     // true when the flags in Args[0] say equal
+	OpX64SETNE    // true when the flags in Args[0] say not equal
+	OpX64SETL     // true when the flags in Args[0] say signed less
+	OpX64SETLE    // true when the flags in Args[0] say signed less or equal
+	OpX64SETG     // true when the flags in Args[0] say signed greater
+	OpX64SETGE    // true when the flags in Args[0] say signed greater or equal
 	OpX64MOVconst // the constant in Value
 	OpX64MOVload  // reads from Offset past the pointer in Args[0]
 	OpX64MOVstore // writes Args[0] to Offset past the pointer in Args[1]
@@ -72,12 +73,13 @@ const (
 	OpARM64SDIV // signed divide of Args[0] by Args[1]
 	OpARM64NEG
 	OpARM64EORconst // xor of Args[0] with the int32 in Value
-	OpARM64CSETEQ   // compares Args[0] with Args[1], true when equal
-	OpARM64CSETNE   // compares Args[0] with Args[1], true when not equal
-	OpARM64CSETLT   // compares Args[0] with Args[1], true when signed less
-	OpARM64CSETLE   // compares Args[0] with Args[1], true when signed less or equal
-	OpARM64CSETGT   // compares Args[0] with Args[1], true when signed greater
-	OpARM64CSETGE   // compares Args[0] with Args[1], true when signed greater or equal
+	OpARM64CMP      // compares Args[0] with Args[1], leaving the outcome in the flags
+	OpARM64CSETEQ   // true when the flags in Args[0] say equal
+	OpARM64CSETNE   // true when the flags in Args[0] say not equal
+	OpARM64CSETLT   // true when the flags in Args[0] say signed less
+	OpARM64CSETLE   // true when the flags in Args[0] say signed less or equal
+	OpARM64CSETGT   // true when the flags in Args[0] say signed greater
+	OpARM64CSETGE   // true when the flags in Args[0] say signed greater or equal
 	OpARM64MOVconst // the constant in Value
 	OpARM64LDR      // reads from Offset past the pointer in Args[0]
 	OpARM64STR      // writes Args[0] to Offset past the pointer in Args[1]
@@ -98,6 +100,7 @@ type opInfo struct {
 	closureCall      bool // code pointer and environment come before its arguments
 	rematerializable bool // can be recomputed rather than being spilled
 	noResult         bool
+	clobberFlags     bool
 
 	constant    bool
 	unary       bool
@@ -145,9 +148,9 @@ var opcodeTable = [...]opInfo{
 	OpPhi:          {name: "Phi"},
 	OpTermiante:    {name: "Terminate", noResult: true},
 
-	OpX64ADD:  {name: "X64ADD", reg: regInfo{twoAddress: true}},
-	OpX64SUB:  {name: "X64SUB", reg: regInfo{twoAddress: true}},
-	OpX64IMUL: {name: "X64IMUL", reg: regInfo{twoAddress: true}},
+	OpX64ADD:  {name: "X64ADD", reg: regInfo{twoAddress: true}, clobberFlags: true},
+	OpX64SUB:  {name: "X64SUB", reg: regInfo{twoAddress: true}, clobberFlags: true},
+	OpX64IMUL: {name: "X64IMUL", reg: regInfo{twoAddress: true}, clobberFlags: true},
 	/*
 		NOTE TO SELF:
 
@@ -158,9 +161,10 @@ var opcodeTable = [...]opInfo{
 		inputs:   []target.Mask{rax, anyReg.Without(rax.Union(rdx))},
 		output:   rax,
 		clobbers: rdx,
-	}},
-	OpX64NEG:         {name: "X64NEG", reg: regInfo{twoAddress: true}},
-	OpX64XORconst:    {name: "X64XORconst", reg: regInfo{twoAddress: true}},
+	}, clobberFlags: true},
+	OpX64NEG:         {name: "X64NEG", reg: regInfo{twoAddress: true}, clobberFlags: true},
+	OpX64XORconst:    {name: "X64XORconst", reg: regInfo{twoAddress: true}, clobberFlags: true},
+	OpX64CMP:         {name: "X64CMP"},
 	OpX64SETE:        {name: "X64SETE"},
 	OpX64SETNE:       {name: "X64SETNE"},
 	OpX64SETL:        {name: "X64SETL"},
@@ -173,8 +177,8 @@ var opcodeTable = [...]opInfo{
 	OpX64LEAQslot:    {name: "X64LEAQslot", rematerializable: true},
 	OpX64LEAQ:        {name: "X64LEAQ"},
 	OpX64LEAQrip:     {name: "X64LEAQrip", rematerializable: true},
-	OpX64CALLstatic:  {name: "X64CALLstatic", call: true, noResult: true},
-	OpX64CALLclosure: {name: "X64CALLclosure", call: true, closureCall: true, noResult: true},
+	OpX64CALLstatic:  {name: "X64CALLstatic", call: true, noResult: true, clobberFlags: true},
+	OpX64CALLclosure: {name: "X64CALLclosure", call: true, closureCall: true, noResult: true, clobberFlags: true},
 	OpX64UD2:         {name: "X64UD2", noResult: true},
 
 	OpARM64ADD:      {name: "ARM64ADD"},
@@ -183,6 +187,7 @@ var opcodeTable = [...]opInfo{
 	OpARM64SDIV:     {name: "ARM64SDIV"},
 	OpARM64NEG:      {name: "ARM64NEG"},
 	OpARM64EORconst: {name: "ARM64EORconst"},
+	OpARM64CMP:      {name: "ARM64CMP"},
 	OpARM64CSETEQ:   {name: "ARM64CSETEQ"},
 	OpARM64CSETNE:   {name: "ARM64CSETNE"},
 	OpARM64CSETLT:   {name: "ARM64CSETLT"},
@@ -195,8 +200,8 @@ var opcodeTable = [...]opInfo{
 	OpARM64ADDslot:  {name: "ARM64ADDslot", rematerializable: true},
 	OpARM64ADDconst: {name: "ARM64ADDconst"},
 	OpARM64ADRP:     {name: "ARM64ADRP", rematerializable: true},
-	OpARM64BL:       {name: "ARM64BL", call: true, noResult: true},
-	OpARM64BLR:      {name: "ARM64BLR", call: true, closureCall: true, noResult: true},
+	OpARM64BL:       {name: "ARM64BL", call: true, noResult: true, clobberFlags: true},
+	OpARM64BLR:      {name: "ARM64BLR", call: true, closureCall: true, noResult: true, clobberFlags: true},
 	OpARM64BRK:      {name: "ARM64BRK", noResult: true},
 }
 

@@ -42,6 +42,9 @@ func verify(f *Func) error {
 	if err := verifyValues(f); err != nil {
 		return err
 	}
+	if err := verifyFlags(f); err != nil {
+		return err
+	}
 	return verifyUses(f)
 }
 
@@ -225,6 +228,29 @@ func verifyValues(f *Func) error {
 		for _, c := range b.Control {
 			if err := defined(c, b, len(b.Values)); err != nil {
 				return fmt.Errorf("control of block %d: %w", b.Id, err)
+			}
+		}
+	}
+
+	return nil
+}
+
+// verifyFlags replays what the flags hold through each block and checks that everything reading them finds what it wants
+func verifyFlags(f *Func) error {
+	for _, b := range f.Blocks {
+		var held *Value
+		for _, v := range b.Values {
+			for _, a := range v.Args {
+				if a.Type.IsFlags() && a != held {
+					return fmt.Errorf("v%d reads the flags v%d set, which are gone by the time it runs in block %d", v.Id, a.Id, b.Id)
+				}
+			}
+
+			switch {
+			case v.Type.IsFlags():
+				held = v
+			case v.Op.info().clobberFlags:
+				held = nil
 			}
 		}
 	}

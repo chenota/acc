@@ -336,19 +336,16 @@ func (x64) value(e *emitter[X64Inst], v *ssa.Value) error {
 			X64Inst{Op: x64BinaryOps[v.Op], Size: size, Src: toOperand(v.Args[1]), Dst: toOperand(v)},
 		)
 	case ssa.OpX64IDIV:
-		// sign-extend the dividend into rdx before idiv divides rdx:rax
+		// sign-extend the dividend into rdx before idiv divides rdx:rax, leaving the quotient in rax where v lives
 		e.emit(
 			X64Inst{Op: X64SignExtendA, Size: size},
 			X64Inst{Op: X64IDIV, Size: size, Dst: toOperand(v.Args[1])},
-			X64Inst{Op: X64MOV, Size: size, Src: x64Reg(target.RegA), Dst: toOperand(v)},
 		)
+	case ssa.OpX64CMP:
+		// steal width from the things being compared
+		e.emit(X64Inst{Op: X64CMP, Size: v.Args[0].Type.Size(), Src: toOperand(v.Args[1]), Dst: toOperand(v.Args[0])})
 	case ssa.OpX64SETE, ssa.OpX64SETNE, ssa.OpX64SETL, ssa.OpX64SETLE, ssa.OpX64SETG, ssa.OpX64SETGE:
-		// TODO: Split this into separate cmp and setcc operations for more efficient branching
-		e.emit(
-			// borrow the cmp op's width from operands
-			X64Inst{Op: X64CMP, Size: v.Args[0].Type.Size(), Src: toOperand(v.Args[1]), Dst: toOperand(v.Args[0])},
-			X64Inst{Op: x64SetOps[v.Op], Size: size, Dst: toOperand(v)},
-		)
+		e.emit(X64Inst{Op: x64SetOps[v.Op], Size: size, Dst: toOperand(v)})
 	case ssa.OpX64NEG:
 		e.emit(
 			X64Inst{Op: X64MOV, Size: size, Src: toOperand(v.Args[0]), Dst: toOperand(v)},

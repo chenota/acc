@@ -216,9 +216,15 @@ func TestGenSsa_Comparison_ProducesBoolFromOperands(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			f := requireFunc(t, requireBuildSSA(t, tt.src), "f")
 
-			cmp := requireReturned(t, f.Entry)
-			assert.Equal(t, tt.op, cmp.Op)
-			assert.Equal(t, types.Bool(), cmp.Type)
+			set := requireReturned(t, f.Entry)
+			assert.Equal(t, tt.op, set.Op)
+			assert.True(t, types.Equal(types.Bool(), set.Type))
+
+			// the bool is read out of the flags a compare of the operands leaves
+			require.Len(t, set.Args, 1)
+			cmp := set.Args[0]
+			assert.Equal(t, OpX64CMP, cmp.Op)
+			assert.True(t, types.Equal(types.Flags(), cmp.Type))
 
 			// operands keep their order, since every comparison but equality is asymmetric
 			require.Len(t, cmp.Args, 2)
@@ -255,9 +261,12 @@ func TestGenSsa_Divide_StopsOnZeroDivisor(t *testing.T) {
 			require.Equal(t, BlockIf, f.Entry.Kind)
 			isZero := f.Entry.Control[0]
 			require.Equal(t, OpX64SETE, isZero.Op)
-			require.Len(t, isZero.Args, 2)
-			assert.Equal(t, 1, throughCopies(isZero.Args[0]).Value, "the divisor is the second parameter")
-			zero := throughCopies(isZero.Args[1])
+			require.Len(t, isZero.Args, 1)
+			cmp := isZero.Args[0]
+			require.Equal(t, OpX64CMP, cmp.Op)
+			require.Len(t, cmp.Args, 2)
+			assert.Equal(t, 1, throughCopies(cmp.Args[0]).Value, "the divisor is the second parameter")
+			zero := throughCopies(cmp.Args[1])
 			assert.Equal(t, OpX64MOVconst, zero.Op)
 			assert.Equal(t, int32(0), zero.Value)
 
@@ -333,6 +342,38 @@ func TestLower_ComparisonBecomesMachineOp(t *testing.T) {
 
 			// a pinned result reaches the return through the copy that frees its register
 			assert.Equal(t, tt.want, throughCopies(requireReturned(t, f.Entry)).Op)
+		})
+	}
+}
+
+// TestLower_ComparisonReadsFlagsOfMachineCompare covers each target splitting a comparison into a compare that leaves
+// the flags and the op reading its bool back out of them
+func TestLower_ComparisonReadsFlagsOfMachineCompare(t *testing.T) {
+	tests := []struct {
+		name   string
+		target *target.Target
+		cmp    Op
+		set    Op
+	}{
+		{"x64", target.X64SysV, OpX64CMP, OpX64SETL},
+		{"arm64", target.ARM64AAPCS, OpARM64CMP, OpARM64CSETLT},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := requireFunc(t, requireBuildSSAFor(t, tt.target, `fun f (a int, b int) -> bool { return a < b; }`), "f")
+
+			set := throughCopies(requireReturned(t, f.Entry))
+			assert.Equal(t, tt.set, set.Op)
+			require.Len(t, set.Args, 1)
+
+			cmp := set.Args[0]
+			assert.Equal(t, tt.cmp, cmp.Op)
+			assert.True(t, types.Equal(types.Flags(), cmp.Type))
+			assert.False(t, cmp.NeedsRegister(), "the flags live outside every register")
+			require.Len(t, cmp.Args, 2)
+			assert.Equal(t, 0, throughCopies(cmp.Args[0]).Value, "left operand is the first parameter")
+			assert.Equal(t, 1, throughCopies(cmp.Args[1]).Value, "right operand is the second parameter")
 		})
 	}
 }
