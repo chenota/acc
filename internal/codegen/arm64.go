@@ -317,9 +317,12 @@ func (arm64) terminator(e *emitter[ARM64Inst], f *ssa.Func, b, next *ssa.Block) 
 	case ssa.BlockPlain:
 		arm64BranchUnlessNext(e, f, b.Successors[0], next)
 	case ssa.BlockIf:
-		arm64BranchOnBool(e, f, b, next)
-	case ssa.BlockIfFlags:
-		arm64Branch(e, f, b, next, b.Cond)
+		// cbz and cbnz read a bool's register directly, so only a comparison lowers to flags
+		if b.Control[0].Type.IsFlags() {
+			arm64Branch(e, f, b, next, b.Cond)
+		} else {
+			arm64BranchOnBool(e, f, b, next)
+		}
 	case ssa.BlockTerminate:
 		// the block's trap already stopped the program
 	case ssa.BlockRet:

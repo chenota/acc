@@ -264,7 +264,11 @@ func (x64) terminator(e *emitter[X64Inst], f *ssa.Func, b, next *ssa.Block) erro
 	switch b.Kind {
 	case ssa.BlockPlain:
 		x64JumpUnlessNext(e, f, b.Successors[0], next)
-	case ssa.BlockIfFlags:
+	case ssa.BlockIf:
+		// x64 can't branch on a register
+		if !b.Control[0].Type.IsFlags() {
+			return fmt.Errorf("no code generator for block %d branching on a bool", b.Id)
+		}
 		x64Branch(e, f, b, next, b.Cond)
 	case ssa.BlockTerminate:
 		// the block's trap already stopped the program

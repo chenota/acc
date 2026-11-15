@@ -259,7 +259,7 @@ func TestGenSsa_Divide_StopsOnZeroDivisor(t *testing.T) {
 			f := requireFunc(t, requireBuildSSA(t, tt.src), "f")
 
 			// the entry block asks whether the divisor is zero before anything divides
-			require.Equal(t, BlockIfFlags, f.Entry.Kind)
+			require.Equal(t, BlockIf, f.Entry.Kind)
 			assert.Equal(t, CondEQ, f.Entry.Cond)
 			require.Len(t, f.Entry.Control, 1)
 			cmp := f.Entry.Control[0]
@@ -398,7 +398,7 @@ func TestLower_BranchReadsFlagsOfItsComparison(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			f := requireFunc(t, requireBuildSSAFor(t, tt.target, `fun f (a int, b int) -> int { if a < b { 1 } else { 2 } }`), "f")
 
-			require.Equal(t, BlockIfFlags, f.Entry.Kind)
+			require.Equal(t, BlockIf, f.Entry.Kind)
 			assert.Equal(t, CondLT, f.Entry.Cond)
 			require.Len(t, f.Entry.Control, 1)
 			cmp := f.Entry.Control[0]
@@ -426,7 +426,7 @@ func TestLower_BranchSharesCompareWithBoolReadElsewhere(t *testing.T) {
 	require.Len(t, sets[0].Args, 1)
 	assert.Same(t, cmps[0], sets[0].Args[0])
 
-	require.Equal(t, BlockIfFlags, f.Entry.Kind)
+	require.Equal(t, BlockIf, f.Entry.Kind)
 	require.Len(t, f.Entry.Control, 1)
 	assert.Same(t, cmps[0], f.Entry.Control[0])
 }
@@ -438,7 +438,7 @@ func TestLower_BranchComparesAgainOnceFlagsAreClobbered(t *testing.T) {
 	f := requireFunc(t, requireBuildSSA(t, `
 		fun f (a int, b int) -> int { let lt = a < b; let s = a + b; if lt { s } else { 0 } }`), "f")
 
-	require.Equal(t, BlockIfFlags, f.Entry.Kind)
+	require.Equal(t, BlockIf, f.Entry.Kind)
 	require.Len(t, f.Entry.Control, 1)
 	require.NotEmpty(t, f.Entry.Values)
 	assert.Same(t, f.Entry.Values[len(f.Entry.Values)-1], f.Entry.Control[0], "the compare runs after everything else in the block")
@@ -453,7 +453,7 @@ func TestLower_BranchComparesAgainOnceFlagsAreClobbered(t *testing.T) {
 func TestLower_BoolBranchTestsTheBool(t *testing.T) {
 	f := requireFunc(t, requireBuildSSA(t, `fun f (c bool) -> int { if c { 1 } else { 2 } }`), "f")
 
-	require.Equal(t, BlockIfFlags, f.Entry.Kind)
+	require.Equal(t, BlockIf, f.Entry.Kind)
 	assert.Equal(t, CondNE, f.Entry.Cond, "a bool holds when it's nonzero")
 	require.Len(t, f.Entry.Control, 1)
 	test := f.Entry.Control[0]
@@ -507,7 +507,7 @@ func TestBranchFold_NegationFlipsTheBranch(t *testing.T) {
 			f := requireFunc(t, requireBuildSSA(t, fmt.Sprintf(`fun f (c bool) -> int { if %s { 1 } else { 2 } }`, tt.cond)), "f")
 			assert.Empty(t, findValues(slices.Collect(f.OrderedValues()), OpX64XORconst), "nothing negates c")
 
-			require.Equal(t, BlockIfFlags, f.Entry.Kind)
+			require.Equal(t, BlockIf, f.Entry.Kind)
 			assert.Equal(t, CondNE, f.Entry.Cond, "the branch takes its first arm when c is true")
 			require.Len(t, f.Entry.Control, 1)
 			test := f.Entry.Control[0]
@@ -537,7 +537,7 @@ func TestBranchFold_NegationReadElsewhereStays(t *testing.T) {
 	xors := findValues(slices.Collect(f.OrderedValues()), OpX64XORconst)
 	require.Len(t, xors, 1)
 
-	require.Equal(t, BlockIfFlags, f.Entry.Kind)
+	require.Equal(t, BlockIf, f.Entry.Kind)
 	assert.Equal(t, CondNE, f.Entry.Cond)
 	require.Len(t, f.Entry.Control, 1)
 	test := f.Entry.Control[0]
@@ -643,7 +643,7 @@ func TestUnaryFold_BranchConditionIsKept(t *testing.T) {
 		fun f () -> int { let debug = false; let quiet = !debug; if debug { 1 } else { 2 } }`), "f")
 	assert.Empty(t, findValues(f.Entry.Values, OpX64XORconst), "the not folds away")
 
-	require.Equal(t, BlockIfFlags, f.Entry.Kind)
+	require.Equal(t, BlockIf, f.Entry.Kind)
 	require.Len(t, f.Entry.Control, 1)
 	test := f.Entry.Control[0]
 	require.Equal(t, OpX64TEST, test.Op)
@@ -1915,7 +1915,7 @@ func TestGenSsa_Conditional_BuildsDiamond(t *testing.T) {
 	f := requireFunc(t, requireBuildSSA(t, `fun f (c bool) -> int { if c { 1 } else { 2 } }`), "f")
 
 	branch := f.Entry
-	require.Equal(t, BlockIfFlags, branch.Kind)
+	require.Equal(t, BlockIf, branch.Kind)
 	require.Len(t, branch.Control, 1)
 	test := branch.Control[0]
 	require.Equal(t, OpX64TEST, test.Op)
@@ -1959,7 +1959,7 @@ func TestGenSsa_Loop_BreakInConditionalExitsLoop(t *testing.T) {
 
 	require.Len(t, f.Entry.Successors, 1)
 	header := f.Entry.Successors[0]
-	require.Equal(t, BlockIfFlags, header.Kind)
+	require.Equal(t, BlockIf, header.Kind)
 	require.Len(t, header.Successors, 2)
 
 	// the breaking arm leaves the loop entirely rather than falling into the conditional's merge
@@ -1983,7 +1983,7 @@ func TestGenSsa_Loop_ContinueInConditionalTargetsHeader(t *testing.T) {
 
 	require.Len(t, f.Entry.Successors, 1)
 	header := f.Entry.Successors[0]
-	require.Equal(t, BlockIfFlags, header.Kind)
+	require.Equal(t, BlockIf, header.Kind)
 	require.Len(t, header.Successors, 2)
 
 	then := header.Successors[0]
@@ -2086,9 +2086,10 @@ func TestSpill_ValueEvictedInsideABranchIsStoredWhereItIsDefined(t *testing.T) {
 	assert.NotEmpty(t, findStoresWhere(f.Entry, func(v *Value) bool { return v.Slot().Sym == nil }))
 
 	// the condition is dead once the branch is taken, so the arms never hold it, let alone spill it
-	require.Equal(t, BlockIfFlags, f.Entry.Kind)
+	require.Equal(t, BlockIf, f.Entry.Kind)
 	require.Len(t, f.Entry.Control, 1)
 	test := f.Entry.Control[0]
+	require.Equal(t, OpX64TEST, test.Op)
 	require.Len(t, test.Args, 1)
 	assert.Empty(t, findStoresOf(f, test.Args[0]))
 }
@@ -2115,9 +2116,10 @@ func TestSpill_EvictedConditionIsReloadedForTheBranch(t *testing.T) {
 			let s = a * (b + (d * (e + (g * (h + (i * (j + (k * (l + (m * (n + (o * (p + q)))))))))))));
 			if c { s } else { 0 }
 		}`), "f")
-	require.Equal(t, BlockIfFlags, f.Entry.Kind)
+	require.Equal(t, BlockIf, f.Entry.Kind)
 	require.Len(t, f.Entry.Control, 1)
 	test := f.Entry.Control[0]
+	require.Equal(t, OpX64TEST, test.Op)
 	require.Len(t, test.Args, 1)
 
 	stores := findStoresOf(f, requireParamCopy(t, f, 0))
@@ -2280,7 +2282,7 @@ func TestGenSsa_ShortCircuit_EvaluatesRightOperandOnOneArm(t *testing.T) {
 		t.Run(tt.op, func(t *testing.T) {
 			src := fmt.Sprintf(`fun g () -> bool { true } fun f (a bool) -> bool { a %s g() }`, tt.op)
 			branch := requireFunc(t, requireBuildSSA(t, src), "f").Entry
-			require.Equal(t, BlockIfFlags, branch.Kind)
+			require.Equal(t, BlockIf, branch.Kind)
 			require.Len(t, branch.Successors, 2)
 
 			assert.Empty(t, findValues(branch.Values, OpX64CALLstatic))
@@ -2693,7 +2695,7 @@ func TestBlockedAt_DivideClobbersRdxAsItRuns(t *testing.T) {
 // requirePassedDivideCheck returns the block control reaches when b's divide check finds a nonzero divisor
 func requirePassedDivideCheck(t *testing.T, b *Block) *Block {
 	t.Helper()
-	require.Equal(t, BlockIfFlags, b.Kind)
+	require.Equal(t, BlockIf, b.Kind)
 	require.Len(t, b.Successors, 2)
 	require.Equal(t, BlockTerminate, b.Successors[0].Kind, "a zero divisor goes to the block that stops the program")
 	return b.Successors[1]

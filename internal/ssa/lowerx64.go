@@ -8,7 +8,7 @@ func lowerBlockX64(b *Block) {
 	}
 
 	lowerBranch(b)
-	if b.Kind == BlockIf {
+	if !b.Control[0].Type.IsFlags() {
 		// a bool holds when it's nonzero
 		test := b.Func.appendValue(OpX64TEST, types.Flags(), b)
 		test.setArgs(b.Control[0])

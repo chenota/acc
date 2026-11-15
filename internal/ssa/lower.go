@@ -69,7 +69,6 @@ func lowerBranch(b *Block) {
 
 // branchOnFlags has b take its first successor when flags satisfy cond, and its second otherwise
 func branchOnFlags(b *Block, flags *Value, cond Cond) {
-	b.Kind = BlockIfFlags
 	b.Cond = cond
 	b.setControl(flags)
 }

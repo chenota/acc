@@ -121,20 +121,22 @@ func verifyTerminator(b *Block) error {
 		if len(b.Successors) != 1 || len(b.Control) != 0 {
 			return fmt.Errorf("plain block %d has %d successors and %d control values", b.Id, len(b.Successors), len(b.Control))
 		}
-	case BlockIf, BlockIfFlags:
+	case BlockIf:
 		if len(b.Successors) != 2 || len(b.Control) != 1 {
 			return fmt.Errorf("if block %d has %d successors and %d control values", b.Id, len(b.Successors), len(b.Control))
 		}
 
-		want := types.Bool()
-		if b.Kind == BlockIfFlags {
-			want = types.Flags()
-		}
-		if c := b.Control[0]; c != nil && !types.Equal(want, c.Type) {
-			return fmt.Errorf("if block %d branches on v%d, which is %s rather than %s", b.Id, c.Id, c.Type, want)
-		}
-		if b.Kind == BlockIfFlags && b.Cond == CondNone {
-			return fmt.Errorf("if block %d branches on flags without a condition", b.Id)
+		// flags need a condition to decide the branch, while a bool decides it on its own
+		switch c := b.Control[0]; {
+		case c == nil:
+		case c.Type.IsFlags():
+			if b.Cond == CondNone {
+				return fmt.Errorf("if block %d branches on flags without a condition", b.Id)
+			}
+		case !types.Equal(types.Bool(), c.Type):
+			return fmt.Errorf("if block %d branches on v%d, which is %s rather than a bool or flags", b.Id, c.Id, c.Type)
+		case b.Cond != CondNone:
+			return fmt.Errorf("if block %d branches on the bool v%d under a condition, which only flags can satisfy", b.Id, c.Id)
 		}
 	case BlockTerminate:
 		if len(b.Successors) != 0 || len(b.Control) != 0 {
