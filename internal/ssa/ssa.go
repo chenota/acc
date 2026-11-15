@@ -95,6 +95,7 @@ var stagesAfterEscape = []stage{
 	{"quickFold", quickFold},
 	{"associativeFold", associativeFold},
 	{"negSquash", negSquash},
+	{"branchFold", branchFold},
 	{lowerStage, lower},
 	{"lowerConstraints", lowerConstraints},
 	{allocateStage, allocate},

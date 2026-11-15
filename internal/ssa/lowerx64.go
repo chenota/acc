@@ -1,5 +1,24 @@
 package ssa
 
+import "github.com/chenota/acc/internal/types"
+
+func lowerBlockX64(b *Block) {
+	if !b.branchesOnBool() {
+		return
+	}
+
+	lowerBranch(b)
+	if b.branchesOnBool() {
+		cond := CondNE
+		if b.Kind == BlockIfNot {
+			cond = CondEQ
+		}
+		test := b.Func.appendValue(OpX64TEST, types.Flags(), b)
+		test.setArgs(b.Control[0])
+		branchOnFlags(b, test, cond)
+	}
+}
+
 func lowerValueX64(v *Value) {
 	switch v.Op {
 	case OpAdd:

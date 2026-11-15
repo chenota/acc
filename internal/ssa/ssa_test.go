@@ -448,6 +448,106 @@ func TestLower_BranchComparesAgainOnceFlagsAreClobbered(t *testing.T) {
 	assert.Empty(t, findValues(f.Entry.Values, OpX64SETcc), "nothing reads the bool out of the flags")
 }
 
+// TestLower_BoolBranchTestsTheBool covers x64 branching on a bool that isn't a comparison of its own block by testing
+// the bool against itself, as the block's last instruction
+func TestLower_BoolBranchTestsTheBool(t *testing.T) {
+	f := requireFunc(t, requireBuildSSA(t, `fun f (c bool) -> int { if c { 1 } else { 2 } }`), "f")
+
+	require.Equal(t, BlockIfFlags, f.Entry.Kind)
+	assert.Equal(t, CondNE, f.Entry.Cond, "a bool holds when it's nonzero")
+	require.Len(t, f.Entry.Control, 1)
+	test := f.Entry.Control[0]
+	assert.Equal(t, OpX64TEST, test.Op)
+	require.NotEmpty(t, f.Entry.Values)
+	assert.Same(t, f.Entry.Values[len(f.Entry.Values)-1], test, "nothing can overwrite the flags before the branch")
+
+	require.Len(t, test.Args, 1)
+	param := throughCopies(test.Args[0])
+	assert.Equal(t, OpParam, param.Op)
+	assert.Equal(t, 0, param.Value)
+}
+
+// TestLower_ARM64BoolBranchStaysOnItsRegister covers arm64 leaving a branch on a bool that isn't a comparison of its
+// own block as it is, since cbz and cbnz read the bool's register directly
+func TestLower_ARM64BoolBranchStaysOnItsRegister(t *testing.T) {
+	tests := []struct {
+		cond string
+		kind BlockKind
+	}{
+		{"c", BlockIf},
+		{"!c", BlockIfNot},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.cond, func(t *testing.T) {
+			f := requireFunc(t, requireBuildSSAFor(t, target.ARM64AAPCS, fmt.Sprintf(`fun f (c bool) -> int { if %s { 1 } else { 2 } }`, tt.cond)), "f")
+
+			require.Equal(t, tt.kind, f.Entry.Kind)
+			require.Len(t, f.Entry.Control, 1)
+			param := throughCopies(f.Entry.Control[0])
+			assert.Equal(t, OpParam, param.Op)
+			assert.Equal(t, 0, param.Value)
+		})
+	}
+}
+
+// TestBranchFold_NegationFlipsTheBranch covers a branch on a negated bool branching the other way on the bool itself,
+// keeping its arms where they were
+func TestBranchFold_NegationFlipsTheBranch(t *testing.T) {
+	tests := []struct {
+		name string
+		cond string
+		want Cond // what testing c has to leave in the flags to reach the arm with 1
+	}{
+		{"negated", "!c", CondEQ},
+		{"negated twice", "!!c", CondNE},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := requireFunc(t, requireBuildSSA(t, fmt.Sprintf(`fun f (c bool) -> int { if %s { 1 } else { 2 } }`, tt.cond)), "f")
+			assert.Empty(t, findValues(slices.Collect(f.OrderedValues()), OpX64XORconst), "nothing negates c")
+
+			require.Equal(t, BlockIfFlags, f.Entry.Kind)
+			assert.Equal(t, tt.want, f.Entry.Cond)
+			require.Len(t, f.Entry.Control, 1)
+			test := f.Entry.Control[0]
+			require.Equal(t, OpX64TEST, test.Op)
+			require.Len(t, test.Args, 1)
+			assert.Equal(t, OpParam, throughCopies(test.Args[0]).Op, "the branch tests c itself")
+
+			// the arm with 1 stays first, so the layout follows the source
+			require.Len(t, f.Entry.Successors, 2)
+			arm := f.Entry.Successors[0]
+			require.Len(t, arm.Successors, 1)
+			merge := arm.Successors[0]
+			phi := requireReturned(t, merge)
+			require.Equal(t, OpPhi, phi.Op)
+			i := slices.Index(merge.Predecessors, arm)
+			require.GreaterOrEqual(t, i, 0)
+			assert.Equal(t, int32(1), throughCopies(phi.Args[i]).Value)
+		})
+	}
+}
+
+// TestBranchFold_NegationReadElsewhereStays covers a branch on a negated bool that something else reads too, which
+// keeps branching on the negation rather than holding onto both
+func TestBranchFold_NegationReadElsewhereStays(t *testing.T) {
+	f := requireFunc(t, requireBuildSSA(t, `
+		fun f (c bool) -> bool { let n = !c; let x = if n { 1 } else { 2 }; n }`), "f")
+
+	xors := findValues(slices.Collect(f.OrderedValues()), OpX64XORconst)
+	require.Len(t, xors, 1)
+
+	require.Equal(t, BlockIfFlags, f.Entry.Kind)
+	assert.Equal(t, CondNE, f.Entry.Cond)
+	require.Len(t, f.Entry.Control, 1)
+	test := f.Entry.Control[0]
+	require.Equal(t, OpX64TEST, test.Op)
+	require.Len(t, test.Args, 1)
+	assert.Same(t, xors[0], throughCopies(test.Args[0]))
+}
+
 // TestCond_Inverse covers each condition's inverse holding exactly when it doesn't
 func TestCond_Inverse(t *testing.T) {
 	tests := []struct {
@@ -545,10 +645,13 @@ func TestUnaryFold_BranchConditionIsKept(t *testing.T) {
 		fun f () -> int { let debug = false; let quiet = !debug; if debug { 1 } else { 2 } }`), "f")
 	assert.Empty(t, findValues(f.Entry.Values, OpX64XORconst), "the not folds away")
 
-	require.Equal(t, BlockIf, f.Entry.Kind)
-	require.Len(t, f.Entry.Control, 1, "the branch keeps its condition")
-	assert.Equal(t, OpX64MOVconst, f.Entry.Control[0].Op)
-	assert.Equal(t, false, f.Entry.Control[0].Value)
+	require.Equal(t, BlockIfFlags, f.Entry.Kind)
+	require.Len(t, f.Entry.Control, 1)
+	test := f.Entry.Control[0]
+	require.Equal(t, OpX64TEST, test.Op)
+	require.Len(t, test.Args, 1, "the branch keeps its condition")
+	assert.Equal(t, OpX64MOVconst, test.Args[0].Op)
+	assert.Equal(t, false, test.Args[0].Value)
 }
 
 func TestLowerCalls_ResultAndClobbers(t *testing.T) {
@@ -1814,9 +1917,12 @@ func TestGenSsa_Conditional_BuildsDiamond(t *testing.T) {
 	f := requireFunc(t, requireBuildSSA(t, `fun f (c bool) -> int { if c { 1 } else { 2 } }`), "f")
 
 	branch := f.Entry
-	require.Equal(t, BlockIf, branch.Kind)
+	require.Equal(t, BlockIfFlags, branch.Kind)
 	require.Len(t, branch.Control, 1)
-	assert.Equal(t, types.Bool(), branch.Control[0].Type)
+	test := branch.Control[0]
+	require.Equal(t, OpX64TEST, test.Op)
+	require.Len(t, test.Args, 1)
+	assert.True(t, types.Equal(types.Bool(), test.Args[0].Type))
 	require.Len(t, branch.Successors, 2)
 
 	// both sides fall into the same merge block, which returns
@@ -1982,9 +2088,11 @@ func TestSpill_ValueEvictedInsideABranchIsStoredWhereItIsDefined(t *testing.T) {
 	assert.NotEmpty(t, findStoresWhere(f.Entry, func(v *Value) bool { return v.Slot().Sym == nil }))
 
 	// the condition is dead once the branch is taken, so the arms never hold it, let alone spill it
-	require.Equal(t, BlockIf, f.Entry.Kind)
+	require.Equal(t, BlockIfFlags, f.Entry.Kind)
 	require.Len(t, f.Entry.Control, 1)
-	assert.Empty(t, findStoresOf(f, f.Entry.Control[0]))
+	test := f.Entry.Control[0]
+	require.Len(t, test.Args, 1)
+	assert.Empty(t, findStoresOf(f, test.Args[0]))
 }
 
 func TestSpill_PressureBeforeABranchGivesUpTheValueReadLast(t *testing.T) {
@@ -2007,6 +2115,30 @@ func TestSpill_EvictedConditionIsReloadedForTheBranch(t *testing.T) {
 	f := requireFunc(t, requireBuildSSA(t, `
 		fun f (c bool, a int, b int, d int, e int, g int, h int, i int, j int, k int, l int, m int, n int, o int, p int, q int) -> int {
 			let s = a * (b + (d * (e + (g * (h + (i * (j + (k * (l + (m * (n + (o * (p + q)))))))))))));
+			if c { s } else { 0 }
+		}`), "f")
+	require.Equal(t, BlockIfFlags, f.Entry.Kind)
+	require.Len(t, f.Entry.Control, 1)
+	test := f.Entry.Control[0]
+	require.Len(t, test.Args, 1)
+
+	stores := findStoresOf(f, requireParamCopy(t, f, 0))
+	require.Len(t, stores, 1, "c gives up its register while s is worked out")
+
+	// the test reads c back out of the slot it was stored to, not the register it gave up
+	cond := test.Args[0]
+	assert.Equal(t, OpStaticLoad, cond.Op)
+	assert.Same(t, stores[0].Slot(), cond.Slot())
+	assert.Same(t, f.Entry, cond.Block)
+}
+
+// TestSpill_ARM64EvictedConditionIsReloadedForTheBranch covers a spilled bool coming back for a cbnz, which reads it
+// as its block ends rather than through any instruction
+func TestSpill_ARM64EvictedConditionIsReloadedForTheBranch(t *testing.T) {
+	// c is defined first but only read by the branch, so it's the furthest read while s is worked out
+	f := requireFunc(t, requireBuildSSAFor(t, target.ARM64AAPCS, `
+		fun f (c bool, x0 int, x1 int, x2 int, x3 int, x4 int, x5 int, x6 int, x7 int, x8 int, x9 int, x10 int, x11 int, x12 int, x13 int, x14 int, x15 int, x16 int, x17 int, x18 int, x19 int, x20 int, x21 int, x22 int, x23 int, x24 int, x25 int, x26 int, x27 int, x28 int, x29 int) -> int {
+			let s = x0 * (x1 + (x2 * (x3 + (x4 * (x5 + (x6 * (x7 + (x8 * (x9 + (x10 * (x11 + (x12 * (x13 + (x14 * (x15 + (x16 * (x17 + (x18 * (x19 + (x20 * (x21 + (x22 * (x23 + (x24 * (x25 + (x26 * (x27 + (x28 * (x29)))))))))))))))))))))))))))));
 			if c { s } else { 0 }
 		}`), "f")
 	require.Equal(t, BlockIf, f.Entry.Kind)
@@ -2150,7 +2282,7 @@ func TestGenSsa_ShortCircuit_EvaluatesRightOperandOnOneArm(t *testing.T) {
 		t.Run(tt.op, func(t *testing.T) {
 			src := fmt.Sprintf(`fun g () -> bool { true } fun f (a bool) -> bool { a %s g() }`, tt.op)
 			branch := requireFunc(t, requireBuildSSA(t, src), "f").Entry
-			require.Equal(t, BlockIf, branch.Kind)
+			require.Equal(t, BlockIfFlags, branch.Kind)
 			require.Len(t, branch.Successors, 2)
 
 			assert.Empty(t, findValues(branch.Values, OpX64CALLstatic))

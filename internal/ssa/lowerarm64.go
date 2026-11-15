@@ -1,5 +1,12 @@
 package ssa
 
+func lowerBlockARM64(b *Block) {
+	// any other bool stays put, since cbz and cbnz branch on its register directly
+	if b.branchesOnBool() {
+		lowerBranch(b)
+	}
+}
+
 func lowerValueARM64(v *Value) {
 	switch v.Op {
 	case OpAdd:

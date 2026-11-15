@@ -92,6 +92,7 @@ const (
 	BlockUnset BlockKind = iota
 	BlockPlain
 	BlockIf
+	BlockIfNot   // takes Successors[0] when the bool in Control[0] is false, and Successors[1] otherwise
 	BlockIfFlags // takes Successors[0] when the flags in Control[0] satisfy Cond, and Successors[1] otherwise
 	BlockRet
 	BlockTerminate // the program stops inside this block, and nothing runs after it
@@ -108,6 +109,10 @@ type Block struct {
 
 	Control []*Value
 	Cond    Cond
+}
+
+func (b *Block) branchesOnBool() bool {
+	return b.Kind == BlockIf || b.Kind == BlockIfNot
 }
 
 func (b *Block) indexOf(v *Value) int {

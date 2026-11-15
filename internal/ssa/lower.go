@@ -8,36 +8,35 @@ import (
 )
 
 type lowerValue func(v *Value)
+type lowerBlock func(b *Block)
 
 // lower swaps every generic op and block with a machine form for that form on f's target
 func lower(f *Func) error {
-	rewrite, err := lowerValueFor(f.Target.Arch)
+	rewriteValue, rewriteBlock, err := lowerFor(f.Target.Arch)
 	if err != nil {
 		return err
 	}
 
 	for v := range f.UnorderedValues() {
-		rewrite(v)
+		rewriteValue(v)
 	}
 
 	// every comparison is a compare and a read of its flags by now, so a branch can read the flags itself
 	for _, b := range f.Blocks {
-		if b.Kind == BlockIf {
-			lowerBranch(b)
-		}
+		rewriteBlock(b)
 	}
 
 	return nil
 }
 
-func lowerValueFor(arch buildcfg.Arch) (lowerValue, error) {
+func lowerFor(arch buildcfg.Arch) (lowerValue, lowerBlock, error) {
 	switch arch {
 	case buildcfg.ArchX64:
-		return lowerValueX64, nil
+		return lowerValueX64, lowerBlockX64, nil
 	case buildcfg.ArchARM64:
-		return lowerValueARM64, nil
+		return lowerValueARM64, lowerBlockARM64, nil
 	}
-	return nil, fmt.Errorf("no lowering rules for %s", arch)
+	return nil, nil, fmt.Errorf("no lowering rules for %s", arch)
 }
 
 func lowerComparison(v *Value, cmp, set Op) {
@@ -54,6 +53,9 @@ func lowerBranch(b *Block) {
 	if cond == CondNone || set.Block != b {
 		return
 	}
+	if b.Kind == BlockIfNot {
+		cond = cond.Inverse()
+	}
 
 	cmp := set.Args[0]
 	flags := cmp
@@ -63,11 +65,16 @@ func lowerBranch(b *Block) {
 		flags.setArgs(cmp.Args...)
 	}
 
+	branchOnFlags(b, flags, cond)
+	b.Func.removeIfDead(set)
+	b.Func.removeIfDead(cmp)
+}
+
+// branchOnFlags has b take its first successor when flags satisfy cond, and its second otherwise
+func branchOnFlags(b *Block, flags *Value, cond Cond) {
 	b.Kind = BlockIfFlags
 	b.Cond = cond
 	b.setControl(flags)
-	b.Func.removeIfDead(set)
-	b.Func.removeIfDead(cmp)
 }
 
 func holdsFlagsToEnd(b *Block, v *Value) bool {

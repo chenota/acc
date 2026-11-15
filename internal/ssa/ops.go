@@ -50,6 +50,7 @@ const (
 	OpX64XORconst // xor of Args[0] with the int32 in Value
 	OpX64CMP      // compares Args[0] with Args[1], leaving the outcome in the flags
 	OpX64SETcc    // true when the flags in Args[0] satisfy the Cond in Value
+	OpX64TEST     // ands Args[0] with itself, leaving whether it's zero in the flags
 	OpX64MOVconst // the constant in Value
 	OpX64MOVload  // reads from Offset past the pointer in Args[0]
 	OpX64MOVstore // writes Args[0] to Offset past the pointer in Args[1]
@@ -157,6 +158,7 @@ var opcodeTable = [...]opInfo{
 	OpX64XORconst:    {name: "X64XORconst", reg: regInfo{twoAddress: true}, clobberFlags: true},
 	OpX64CMP:         {name: "X64CMP"},
 	OpX64SETcc:       {name: "X64SETcc"},
+	OpX64TEST:        {name: "X64TEST"},
 	OpX64MOVconst:    {name: "X64MOVconst", rematerializable: true, constant: true},
 	OpX64MOVload:     {name: "X64MOVload"},
 	OpX64MOVstore:    {name: "X64MOVstore", noResult: true},

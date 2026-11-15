@@ -54,7 +54,7 @@ type arch[I fmt.Stringer] interface {
 	prologue(e *emitter[I], f *ssa.Func)
 	value(e *emitter[I], v *ssa.Value) error
 	move(e *emitter[I], m move)
-	terminator(e *emitter[I], f *ssa.Func, b, next *ssa.Block)
+	terminator(e *emitter[I], f *ssa.Func, b, next *ssa.Block) error
 	epilogue(e *emitter[I], f *ssa.Func)
 }
 
@@ -140,7 +140,9 @@ func generateBlocks[I fmt.Stringer](a arch[I], e *emitter[I], f *ssa.Func, block
 			}
 		}
 
-		a.terminator(e, f, b, next)
+		if err := a.terminator(e, f, b, next); err != nil {
+			return err
+		}
 	}
 
 	return nil

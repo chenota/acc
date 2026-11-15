@@ -312,21 +312,14 @@ func arm64AddImmFits(n int) bool {
 	return n >= 0 && n < 1<<12
 }
 
-func (arm64) terminator(e *emitter[ARM64Inst], f *ssa.Func, b, next *ssa.Block) {
+func (arm64) terminator(e *emitter[ARM64Inst], f *ssa.Func, b, next *ssa.Block) error {
 	switch b.Kind {
 	case ssa.BlockPlain:
 		arm64BranchUnlessNext(e, f, b.Successors[0], next)
 	case ssa.BlockIf:
-		cond := b.Control[0]
-		then, els := b.Successors[0], b.Successors[1]
-
-		// only branch away from whichever successor comes next
-		if then == next {
-			e.emit(ARM64Inst{Op: ARM64CBZ, Size: cond.Type.Size(), Args: [3]ARM64Operand{arm64Reg(cond.Loc.Reg), arm64Sym(e.blockLabel(f, els))}})
-			return
-		}
-		e.emit(ARM64Inst{Op: ARM64CBNZ, Size: cond.Type.Size(), Args: [3]ARM64Operand{arm64Reg(cond.Loc.Reg), arm64Sym(e.blockLabel(f, then))}})
-		arm64BranchUnlessNext(e, f, els, next)
+		arm64BranchOnBool(e, f, b, next, ARM64CBNZ, ARM64CBZ)
+	case ssa.BlockIfNot:
+		arm64BranchOnBool(e, f, b, next, ARM64CBZ, ARM64CBNZ)
 	case ssa.BlockIfFlags:
 		arm64Branch(e, f, b, next, b.Cond)
 	case ssa.BlockTerminate:
@@ -336,11 +329,12 @@ func (arm64) terminator(e *emitter[ARM64Inst], f *ssa.Func, b, next *ssa.Block) 
 		if next != nil {
 			e.emit(ARM64Inst{Op: ARM64B, Args: [3]ARM64Operand{arm64Sym(e.epilogueLabel(f))}})
 		}
+	default:
+		return fmt.Errorf("no code generator for kind %d of block %d", b.Kind, b.Id)
 	}
+	return nil
 }
 
-// arm64Branch branches to b's first successor when the flags satisfy cond and its second otherwise, falling into
-// whichever one comes next instead of branching to it
 func arm64Branch(e *emitter[ARM64Inst], f *ssa.Func, b, next *ssa.Block, cond ssa.Cond) {
 	then, els := b.Successors[0], b.Successors[1]
 	if then == next {
@@ -349,6 +343,18 @@ func arm64Branch(e *emitter[ARM64Inst], f *ssa.Func, b, next *ssa.Block, cond ss
 	}
 
 	e.emit(ARM64Inst{Op: ARM64Bcc, Args: [3]ARM64Operand{arm64Cond(arm64Conds[cond]), arm64Sym(e.blockLabel(f, then))}})
+	arm64BranchUnlessNext(e, f, els, next)
+}
+
+func arm64BranchOnBool(e *emitter[ARM64Inst], f *ssa.Func, b, next *ssa.Block, taken, skipped ARM64Op) {
+	cond := b.Control[0]
+	then, els := b.Successors[0], b.Successors[1]
+	if then == next {
+		e.emit(ARM64Inst{Op: skipped, Size: cond.Type.Size(), Args: [3]ARM64Operand{arm64Reg(cond.Loc.Reg), arm64Sym(e.blockLabel(f, els))}})
+		return
+	}
+
+	e.emit(ARM64Inst{Op: taken, Size: cond.Type.Size(), Args: [3]ARM64Operand{arm64Reg(cond.Loc.Reg), arm64Sym(e.blockLabel(f, then))}})
 	arm64BranchUnlessNext(e, f, els, next)
 }
 

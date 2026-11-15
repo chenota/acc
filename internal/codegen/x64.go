@@ -260,15 +260,10 @@ func x64StackAdjust(f *ssa.Func) int {
 	return f.FrameSize() - 8*len(f.SavedRegisters())
 }
 
-func (x64) terminator(e *emitter[X64Inst], f *ssa.Func, b, next *ssa.Block) {
+func (x64) terminator(e *emitter[X64Inst], f *ssa.Func, b, next *ssa.Block) error {
 	switch b.Kind {
 	case ssa.BlockPlain:
 		x64JumpUnlessNext(e, f, b.Successors[0], next)
-	case ssa.BlockIf:
-		// a bool holds when it's nonzero, which testing it against itself puts in the flags
-		cond := toOperand(b.Control[0])
-		e.emit(X64Inst{Op: X64TEST, Size: b.Control[0].Type.Size(), Src: cond, Dst: cond})
-		x64Branch(e, f, b, next, ssa.CondNE)
 	case ssa.BlockIfFlags:
 		x64Branch(e, f, b, next, b.Cond)
 	case ssa.BlockTerminate:
@@ -278,7 +273,10 @@ func (x64) terminator(e *emitter[X64Inst], f *ssa.Func, b, next *ssa.Block) {
 		if next != nil {
 			e.emit(X64Inst{Op: X64JMP, Dst: x64Sym(e.epilogueLabel(f))})
 		}
+	default:
+		return fmt.Errorf("no code generator for kind %d of block %d", b.Kind, b.Id)
 	}
+	return nil
 }
 
 func x64Branch(e *emitter[X64Inst], f *ssa.Func, b, next *ssa.Block, cond ssa.Cond) {
@@ -366,6 +364,9 @@ func (x64) value(e *emitter[X64Inst], v *ssa.Value) error {
 		e.emit(X64Inst{Op: X64CMP, Size: v.Args[0].Type.Size(), Src: toOperand(v.Args[1]), Dst: toOperand(v.Args[0])})
 	case ssa.OpX64SETcc:
 		e.emit(X64Inst{Op: x64SetOps[v.Cond()], Size: size, Dst: toOperand(v)})
+	case ssa.OpX64TEST:
+		// steal width from the thing being tested
+		e.emit(X64Inst{Op: X64TEST, Size: v.Args[0].Type.Size(), Src: toOperand(v.Args[0]), Dst: toOperand(v.Args[0])})
 	case ssa.OpX64NEG:
 		e.emit(
 			X64Inst{Op: X64MOV, Size: size, Src: toOperand(v.Args[0]), Dst: toOperand(v)},
