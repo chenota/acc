@@ -53,9 +53,6 @@ func lowerBranch(b *Block) {
 	if cond == CondNone || set.Block != b {
 		return
 	}
-	if b.Kind == BlockIfNot {
-		cond = cond.Inverse()
-	}
 
 	cmp := set.Args[0]
 	flags := cmp

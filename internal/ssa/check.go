@@ -121,7 +121,7 @@ func verifyTerminator(b *Block) error {
 		if len(b.Successors) != 1 || len(b.Control) != 0 {
 			return fmt.Errorf("plain block %d has %d successors and %d control values", b.Id, len(b.Successors), len(b.Control))
 		}
-	case BlockIf, BlockIfNot, BlockIfFlags:
+	case BlockIf, BlockIfFlags:
 		if len(b.Successors) != 2 || len(b.Control) != 1 {
 			return fmt.Errorf("if block %d has %d successors and %d control values", b.Id, len(b.Successors), len(b.Control))
 		}

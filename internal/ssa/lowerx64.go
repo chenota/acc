@@ -3,19 +3,16 @@ package ssa
 import "github.com/chenota/acc/internal/types"
 
 func lowerBlockX64(b *Block) {
-	if !b.branchesOnBool() {
+	if b.Kind != BlockIf {
 		return
 	}
 
 	lowerBranch(b)
-	if b.branchesOnBool() {
-		cond := CondNE
-		if b.Kind == BlockIfNot {
-			cond = CondEQ
-		}
+	if b.Kind == BlockIf {
+		// a bool holds when it's nonzero
 		test := b.Func.appendValue(OpX64TEST, types.Flags(), b)
 		test.setArgs(b.Control[0])
-		branchOnFlags(b, test, cond)
+		branchOnFlags(b, test, CondNE)
 	}
 }
 

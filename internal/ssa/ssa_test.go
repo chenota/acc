@@ -472,17 +472,16 @@ func TestLower_BoolBranchTestsTheBool(t *testing.T) {
 func TestLower_ARM64BoolBranchStaysOnItsRegister(t *testing.T) {
 	tests := []struct {
 		cond string
-		kind BlockKind
 	}{
-		{"c", BlockIf},
-		{"!c", BlockIfNot},
+		{"c"},
+		{"!c"},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.cond, func(t *testing.T) {
 			f := requireFunc(t, requireBuildSSAFor(t, target.ARM64AAPCS, fmt.Sprintf(`fun f (c bool) -> int { if %s { 1 } else { 2 } }`, tt.cond)), "f")
 
-			require.Equal(t, tt.kind, f.Entry.Kind)
+			require.Equal(t, BlockIf, f.Entry.Kind)
 			require.Len(t, f.Entry.Control, 1)
 			param := throughCopies(f.Entry.Control[0])
 			assert.Equal(t, OpParam, param.Op)
@@ -491,16 +490,16 @@ func TestLower_ARM64BoolBranchStaysOnItsRegister(t *testing.T) {
 	}
 }
 
-// TestBranchFold_NegationFlipsTheBranch covers a branch on a negated bool branching the other way on the bool itself,
-// keeping its arms where they were
+// TestBranchFold_NegationFlipsTheBranch covers a branch on a negated bool branching on the bool itself with its arms
+// swapped
 func TestBranchFold_NegationFlipsTheBranch(t *testing.T) {
 	tests := []struct {
 		name string
 		cond string
-		want Cond // what testing c has to leave in the flags to reach the arm with 1
+		arm  int // which successor holds the arm with 1, which c being true reaches when it's Successors[0]
 	}{
-		{"negated", "!c", CondEQ},
-		{"negated twice", "!!c", CondNE},
+		{"negated", "!c", 1},
+		{"negated twice", "!!c", 0},
 	}
 
 	for _, tt := range tests {
@@ -509,16 +508,15 @@ func TestBranchFold_NegationFlipsTheBranch(t *testing.T) {
 			assert.Empty(t, findValues(slices.Collect(f.OrderedValues()), OpX64XORconst), "nothing negates c")
 
 			require.Equal(t, BlockIfFlags, f.Entry.Kind)
-			assert.Equal(t, tt.want, f.Entry.Cond)
+			assert.Equal(t, CondNE, f.Entry.Cond, "the branch takes its first arm when c is true")
 			require.Len(t, f.Entry.Control, 1)
 			test := f.Entry.Control[0]
 			require.Equal(t, OpX64TEST, test.Op)
 			require.Len(t, test.Args, 1)
 			assert.Equal(t, OpParam, throughCopies(test.Args[0]).Op, "the branch tests c itself")
 
-			// the arm with 1 stays first, so the layout follows the source
 			require.Len(t, f.Entry.Successors, 2)
-			arm := f.Entry.Successors[0]
+			arm := f.Entry.Successors[tt.arm]
 			require.Len(t, arm.Successors, 1)
 			merge := arm.Successors[0]
 			phi := requireReturned(t, merge)

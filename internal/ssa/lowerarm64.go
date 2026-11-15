@@ -2,7 +2,7 @@ package ssa
 
 func lowerBlockARM64(b *Block) {
 	// any other bool stays put, since cbz and cbnz branch on its register directly
-	if b.branchesOnBool() {
+	if b.Kind == BlockIf {
 		lowerBranch(b)
 	}
 }

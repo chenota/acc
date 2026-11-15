@@ -317,9 +317,7 @@ func (arm64) terminator(e *emitter[ARM64Inst], f *ssa.Func, b, next *ssa.Block) 
 	case ssa.BlockPlain:
 		arm64BranchUnlessNext(e, f, b.Successors[0], next)
 	case ssa.BlockIf:
-		arm64BranchOnBool(e, f, b, next, ARM64CBNZ, ARM64CBZ)
-	case ssa.BlockIfNot:
-		arm64BranchOnBool(e, f, b, next, ARM64CBZ, ARM64CBNZ)
+		arm64BranchOnBool(e, f, b, next)
 	case ssa.BlockIfFlags:
 		arm64Branch(e, f, b, next, b.Cond)
 	case ssa.BlockTerminate:
@@ -346,15 +344,15 @@ func arm64Branch(e *emitter[ARM64Inst], f *ssa.Func, b, next *ssa.Block, cond ss
 	arm64BranchUnlessNext(e, f, els, next)
 }
 
-func arm64BranchOnBool(e *emitter[ARM64Inst], f *ssa.Func, b, next *ssa.Block, taken, skipped ARM64Op) {
+func arm64BranchOnBool(e *emitter[ARM64Inst], f *ssa.Func, b, next *ssa.Block) {
 	cond := b.Control[0]
 	then, els := b.Successors[0], b.Successors[1]
 	if then == next {
-		e.emit(ARM64Inst{Op: skipped, Size: cond.Type.Size(), Args: [3]ARM64Operand{arm64Reg(cond.Loc.Reg), arm64Sym(e.blockLabel(f, els))}})
+		e.emit(ARM64Inst{Op: ARM64CBZ, Size: cond.Type.Size(), Args: [3]ARM64Operand{arm64Reg(cond.Loc.Reg), arm64Sym(e.blockLabel(f, els))}})
 		return
 	}
 
-	e.emit(ARM64Inst{Op: taken, Size: cond.Type.Size(), Args: [3]ARM64Operand{arm64Reg(cond.Loc.Reg), arm64Sym(e.blockLabel(f, then))}})
+	e.emit(ARM64Inst{Op: ARM64CBNZ, Size: cond.Type.Size(), Args: [3]ARM64Operand{arm64Reg(cond.Loc.Reg), arm64Sym(e.blockLabel(f, then))}})
 	arm64BranchUnlessNext(e, f, els, next)
 }
 

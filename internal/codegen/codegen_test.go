@@ -266,12 +266,12 @@ func TestCodegen_Conditional_NegatedBoolSkipsTheNot(t *testing.T) {
 		fun main () -> int { return 0; }
 	`)
 
-	// the branch tests c itself and jumps on it being zero, rather than flipping c first
+	// the branch tests c itself rather than flipping c first
 	assert.Empty(t, withMnemonic(asm, "xorb"))
 	insts := instructions(asm)
 	i := slices.Index(insts, requireOnly(t, asm, "testb"))
 	require.Less(t, i+1, len(insts))
-	assert.Equal(t, "je", mnemonic(insts[i+1]))
+	assert.Contains(t, []string{"je", "jne"}, mnemonic(insts[i+1]), "the test feeds a conditional jump")
 }
 
 func TestCodegen_ARM64_Conditional_NegatedBoolSkipsTheNot(t *testing.T) {
@@ -280,9 +280,11 @@ func TestCodegen_ARM64_Conditional_NegatedBoolSkipsTheNot(t *testing.T) {
 		fun main () -> int { return 0; }
 	`)
 
-	// the branch takes c being zero straight from its register, rather than flipping c first
+	// the branch reads c straight from its register, rather than flipping c first
 	assert.Empty(t, withMnemonic(asm, "eor"))
-	assert.Regexp(t, `^cbz w\d+, `, requireOnly(t, asm, "cbz"))
+	branches := append(withMnemonic(asm, "cbz"), withMnemonic(asm, "cbnz")...)
+	require.Len(t, branches, 1)
+	assert.Regexp(t, `^cbn?z w\d+, `, branches[0])
 }
 
 func TestCodegen_Conditional_ComparisonJumpsOnFlags(t *testing.T) {
