@@ -33,6 +33,10 @@ const (
 	X64JMP
 	X64JE
 	X64JNE
+	X64JL
+	X64JLE
+	X64JG
+	X64JGE
 	X64CALL
 	X64RET
 	X64PUSH
@@ -61,6 +65,10 @@ var x64Mnemonics = map[X64Op]string{
 	X64JMP:   "jmp",
 	X64JE:    "je",
 	X64JNE:   "jne",
+	X64JL:    "jl",
+	X64JLE:   "jle",
+	X64JG:    "jg",
+	X64JGE:   "jge",
 	X64CALL:  "call",
 	X64RET:   "ret",
 	X64PUSH:  "push",
@@ -257,20 +265,12 @@ func (x64) terminator(e *emitter[X64Inst], f *ssa.Func, b, next *ssa.Block) {
 	case ssa.BlockPlain:
 		x64JumpUnlessNext(e, f, b.Successors[0], next)
 	case ssa.BlockIf:
+		// a bool holds when it's nonzero, which testing it against itself puts in the flags
 		cond := toOperand(b.Control[0])
-		then, els := b.Successors[0], b.Successors[1]
 		e.emit(X64Inst{Op: X64TEST, Size: b.Control[0].Type.Size(), Src: cond, Dst: cond})
-
-		// only branch away from whichever successor comes next
-		if then == next {
-			// if cond is zero (that's what je measures) then jump to else
-			e.emit(X64Inst{Op: X64JE, Dst: x64Sym(e.blockLabel(f, els))})
-			return
-		}
-		// jump to then if cond is nonzero
-		e.emit(X64Inst{Op: X64JNE, Dst: x64Sym(e.blockLabel(f, then))})
-		// otherwise, fall through and jump to else (unless it's directly next)
-		x64JumpUnlessNext(e, f, els, next)
+		x64Branch(e, f, b, next, ssa.CondNE)
+	case ssa.BlockIfFlags:
+		x64Branch(e, f, b, next, b.Cond)
 	case ssa.BlockTerminate:
 		// the block's trap already stopped the program
 	case ssa.BlockRet:
@@ -279,6 +279,17 @@ func (x64) terminator(e *emitter[X64Inst], f *ssa.Func, b, next *ssa.Block) {
 			e.emit(X64Inst{Op: X64JMP, Dst: x64Sym(e.epilogueLabel(f))})
 		}
 	}
+}
+
+func x64Branch(e *emitter[X64Inst], f *ssa.Func, b, next *ssa.Block, cond ssa.Cond) {
+	then, els := b.Successors[0], b.Successors[1]
+	if then == next {
+		e.emit(X64Inst{Op: x64Jumps[cond.Inverse()], Dst: x64Sym(e.blockLabel(f, els))})
+		return
+	}
+
+	e.emit(X64Inst{Op: x64Jumps[cond], Dst: x64Sym(e.blockLabel(f, then))})
+	x64JumpUnlessNext(e, f, els, next)
 }
 
 func x64JumpUnlessNext(e *emitter[X64Inst], f *ssa.Func, target, next *ssa.Block) {
@@ -297,13 +308,22 @@ func (x64) move(e *emitter[X64Inst], m move) {
 	}
 }
 
-var x64SetOps = map[ssa.Op]X64Op{
-	ssa.OpX64SETE:  X64SETE,
-	ssa.OpX64SETNE: X64SETNE,
-	ssa.OpX64SETL:  X64SETL,
-	ssa.OpX64SETLE: X64SETLE,
-	ssa.OpX64SETG:  X64SETG,
-	ssa.OpX64SETGE: X64SETGE,
+var x64SetOps = map[ssa.Cond]X64Op{
+	ssa.CondEQ: X64SETE,
+	ssa.CondNE: X64SETNE,
+	ssa.CondLT: X64SETL,
+	ssa.CondLE: X64SETLE,
+	ssa.CondGT: X64SETG,
+	ssa.CondGE: X64SETGE,
+}
+
+var x64Jumps = map[ssa.Cond]X64Op{
+	ssa.CondEQ: X64JE,
+	ssa.CondNE: X64JNE,
+	ssa.CondLT: X64JL,
+	ssa.CondLE: X64JLE,
+	ssa.CondGT: X64JG,
+	ssa.CondGE: X64JGE,
 }
 
 var x64BinaryOps = map[ssa.Op]X64Op{
@@ -344,8 +364,8 @@ func (x64) value(e *emitter[X64Inst], v *ssa.Value) error {
 	case ssa.OpX64CMP:
 		// steal width from the things being compared
 		e.emit(X64Inst{Op: X64CMP, Size: v.Args[0].Type.Size(), Src: toOperand(v.Args[1]), Dst: toOperand(v.Args[0])})
-	case ssa.OpX64SETE, ssa.OpX64SETNE, ssa.OpX64SETL, ssa.OpX64SETLE, ssa.OpX64SETG, ssa.OpX64SETGE:
-		e.emit(X64Inst{Op: x64SetOps[v.Op], Size: size, Dst: toOperand(v)})
+	case ssa.OpX64SETcc:
+		e.emit(X64Inst{Op: x64SetOps[v.Cond()], Size: size, Dst: toOperand(v)})
 	case ssa.OpX64NEG:
 		e.emit(
 			X64Inst{Op: X64MOV, Size: size, Src: toOperand(v.Args[0]), Dst: toOperand(v)},

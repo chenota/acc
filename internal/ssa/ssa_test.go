@@ -202,14 +202,14 @@ func TestGenSsa_Comparison_ProducesBoolFromOperands(t *testing.T) {
 	tests := []struct {
 		name string
 		src  string
-		op   Op
+		cond Cond
 	}{
-		{name: "equal", src: `fun f (a int, b int) -> bool { return a == b; }`, op: OpX64SETE},
-		{name: "not equal", src: `fun f (a int, b int) -> bool { return a != b; }`, op: OpX64SETNE},
-		{name: "less", src: `fun f (a int, b int) -> bool { return a < b; }`, op: OpX64SETL},
-		{name: "less equal", src: `fun f (a int, b int) -> bool { return a <= b; }`, op: OpX64SETLE},
-		{name: "greater", src: `fun f (a int, b int) -> bool { return a > b; }`, op: OpX64SETG},
-		{name: "greater equal", src: `fun f (a int, b int) -> bool { return a >= b; }`, op: OpX64SETGE},
+		{name: "equal", src: `fun f (a int, b int) -> bool { return a == b; }`, cond: CondEQ},
+		{name: "not equal", src: `fun f (a int, b int) -> bool { return a != b; }`, cond: CondNE},
+		{name: "less", src: `fun f (a int, b int) -> bool { return a < b; }`, cond: CondLT},
+		{name: "less equal", src: `fun f (a int, b int) -> bool { return a <= b; }`, cond: CondLE},
+		{name: "greater", src: `fun f (a int, b int) -> bool { return a > b; }`, cond: CondGT},
+		{name: "greater equal", src: `fun f (a int, b int) -> bool { return a >= b; }`, cond: CondGE},
 	}
 
 	for _, tt := range tests {
@@ -217,7 +217,8 @@ func TestGenSsa_Comparison_ProducesBoolFromOperands(t *testing.T) {
 			f := requireFunc(t, requireBuildSSA(t, tt.src), "f")
 
 			set := requireReturned(t, f.Entry)
-			assert.Equal(t, tt.op, set.Op)
+			assert.Equal(t, OpX64SETcc, set.Op)
+			assert.Equal(t, tt.cond, set.Cond())
 			assert.True(t, types.Equal(types.Bool(), set.Type))
 
 			// the bool is read out of the flags a compare of the operands leaves
@@ -258,11 +259,10 @@ func TestGenSsa_Divide_StopsOnZeroDivisor(t *testing.T) {
 			f := requireFunc(t, requireBuildSSA(t, tt.src), "f")
 
 			// the entry block asks whether the divisor is zero before anything divides
-			require.Equal(t, BlockIf, f.Entry.Kind)
-			isZero := f.Entry.Control[0]
-			require.Equal(t, OpX64SETE, isZero.Op)
-			require.Len(t, isZero.Args, 1)
-			cmp := isZero.Args[0]
+			require.Equal(t, BlockIfFlags, f.Entry.Kind)
+			assert.Equal(t, CondEQ, f.Entry.Cond)
+			require.Len(t, f.Entry.Control, 1)
+			cmp := f.Entry.Control[0]
 			require.Equal(t, OpX64CMP, cmp.Op)
 			require.Len(t, cmp.Args, 2)
 			assert.Equal(t, 1, throughCopies(cmp.Args[0]).Value, "the divisor is the second parameter")
@@ -320,20 +320,21 @@ func TestLower_ComparisonBecomesMachineOp(t *testing.T) {
 		name   string
 		target *target.Target
 		src    string
-		want   Op
+		op     Op
+		cond   Cond
 	}{
-		{"x64 equal", target.X64SysV, `fun f (a int, b int) -> bool { return a == b; }`, OpX64SETE},
-		{"x64 not equal", target.X64SysV, `fun f (a int, b int) -> bool { return a != b; }`, OpX64SETNE},
-		{"x64 less", target.X64SysV, `fun f (a int, b int) -> bool { return a < b; }`, OpX64SETL},
-		{"x64 less equal", target.X64SysV, `fun f (a int, b int) -> bool { return a <= b; }`, OpX64SETLE},
-		{"x64 greater", target.X64SysV, `fun f (a int, b int) -> bool { return a > b; }`, OpX64SETG},
-		{"x64 greater equal", target.X64SysV, `fun f (a int, b int) -> bool { return a >= b; }`, OpX64SETGE},
-		{"arm64 equal", target.ARM64AAPCS, `fun f (a int, b int) -> bool { return a == b; }`, OpARM64CSETEQ},
-		{"arm64 not equal", target.ARM64AAPCS, `fun f (a int, b int) -> bool { return a != b; }`, OpARM64CSETNE},
-		{"arm64 less", target.ARM64AAPCS, `fun f (a int, b int) -> bool { return a < b; }`, OpARM64CSETLT},
-		{"arm64 less equal", target.ARM64AAPCS, `fun f (a int, b int) -> bool { return a <= b; }`, OpARM64CSETLE},
-		{"arm64 greater", target.ARM64AAPCS, `fun f (a int, b int) -> bool { return a > b; }`, OpARM64CSETGT},
-		{"arm64 greater equal", target.ARM64AAPCS, `fun f (a int, b int) -> bool { return a >= b; }`, OpARM64CSETGE},
+		{"x64 equal", target.X64SysV, `fun f (a int, b int) -> bool { return a == b; }`, OpX64SETcc, CondEQ},
+		{"x64 not equal", target.X64SysV, `fun f (a int, b int) -> bool { return a != b; }`, OpX64SETcc, CondNE},
+		{"x64 less", target.X64SysV, `fun f (a int, b int) -> bool { return a < b; }`, OpX64SETcc, CondLT},
+		{"x64 less equal", target.X64SysV, `fun f (a int, b int) -> bool { return a <= b; }`, OpX64SETcc, CondLE},
+		{"x64 greater", target.X64SysV, `fun f (a int, b int) -> bool { return a > b; }`, OpX64SETcc, CondGT},
+		{"x64 greater equal", target.X64SysV, `fun f (a int, b int) -> bool { return a >= b; }`, OpX64SETcc, CondGE},
+		{"arm64 equal", target.ARM64AAPCS, `fun f (a int, b int) -> bool { return a == b; }`, OpARM64CSET, CondEQ},
+		{"arm64 not equal", target.ARM64AAPCS, `fun f (a int, b int) -> bool { return a != b; }`, OpARM64CSET, CondNE},
+		{"arm64 less", target.ARM64AAPCS, `fun f (a int, b int) -> bool { return a < b; }`, OpARM64CSET, CondLT},
+		{"arm64 less equal", target.ARM64AAPCS, `fun f (a int, b int) -> bool { return a <= b; }`, OpARM64CSET, CondLE},
+		{"arm64 greater", target.ARM64AAPCS, `fun f (a int, b int) -> bool { return a > b; }`, OpARM64CSET, CondGT},
+		{"arm64 greater equal", target.ARM64AAPCS, `fun f (a int, b int) -> bool { return a >= b; }`, OpARM64CSET, CondGE},
 	}
 
 	for _, tt := range tests {
@@ -341,7 +342,9 @@ func TestLower_ComparisonBecomesMachineOp(t *testing.T) {
 			f := requireFunc(t, requireBuildSSAFor(t, tt.target, tt.src), "f")
 
 			// a pinned result reaches the return through the copy that frees its register
-			assert.Equal(t, tt.want, throughCopies(requireReturned(t, f.Entry)).Op)
+			set := throughCopies(requireReturned(t, f.Entry))
+			assert.Equal(t, tt.op, set.Op)
+			assert.Equal(t, tt.cond, set.Cond())
 		})
 	}
 }
@@ -355,8 +358,8 @@ func TestLower_ComparisonReadsFlagsOfMachineCompare(t *testing.T) {
 		cmp    Op
 		set    Op
 	}{
-		{"x64", target.X64SysV, OpX64CMP, OpX64SETL},
-		{"arm64", target.ARM64AAPCS, OpARM64CMP, OpARM64CSETLT},
+		{"x64", target.X64SysV, OpX64CMP, OpX64SETcc},
+		{"arm64", target.ARM64AAPCS, OpARM64CMP, OpARM64CSET},
 	}
 
 	for _, tt := range tests {
@@ -375,6 +378,92 @@ func TestLower_ComparisonReadsFlagsOfMachineCompare(t *testing.T) {
 			assert.Equal(t, 0, throughCopies(cmp.Args[0]).Value, "left operand is the first parameter")
 			assert.Equal(t, 1, throughCopies(cmp.Args[1]).Value, "right operand is the second parameter")
 		})
+	}
+}
+
+// TestLower_BranchReadsFlagsOfItsComparison covers a branch on a comparison its own block makes jumping on the flags
+// the compare leaves, with no bool read out of them in between
+func TestLower_BranchReadsFlagsOfItsComparison(t *testing.T) {
+	tests := []struct {
+		name   string
+		target *target.Target
+		cmp    Op
+		set    Op
+	}{
+		{"x64", target.X64SysV, OpX64CMP, OpX64SETcc},
+		{"arm64", target.ARM64AAPCS, OpARM64CMP, OpARM64CSET},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := requireFunc(t, requireBuildSSAFor(t, tt.target, `fun f (a int, b int) -> int { if a < b { 1 } else { 2 } }`), "f")
+
+			require.Equal(t, BlockIfFlags, f.Entry.Kind)
+			assert.Equal(t, CondLT, f.Entry.Cond)
+			require.Len(t, f.Entry.Control, 1)
+			cmp := f.Entry.Control[0]
+			assert.Equal(t, tt.cmp, cmp.Op)
+			require.Len(t, cmp.Args, 2)
+			assert.Equal(t, 0, throughCopies(cmp.Args[0]).Value, "left operand is the first parameter")
+			assert.Equal(t, 1, throughCopies(cmp.Args[1]).Value, "right operand is the second parameter")
+
+			assert.Empty(t, findValues(slices.Collect(f.OrderedValues()), tt.set), "nothing reads the bool out of the flags")
+		})
+	}
+}
+
+// TestLower_BranchSharesCompareWithBoolReadElsewhere covers a comparison read both by its block's branch and past it,
+// where the branch and the bool read the flags of a single compare
+func TestLower_BranchSharesCompareWithBoolReadElsewhere(t *testing.T) {
+	f := requireFunc(t, requireBuildSSA(t, `
+		fun f (a int, b int) -> int { let lt = a < b; let y = if lt { 1 } else { 2 }; if lt { y } else { 3 } }`), "f")
+	vals := slices.Collect(f.OrderedValues())
+
+	cmps := findValues(vals, OpX64CMP)
+	require.Len(t, cmps, 1, "the flags are still there when the branch reads them, so nothing compares again")
+	sets := findValues(vals, OpX64SETcc)
+	require.Len(t, sets, 1, "the bool is still read out for the later branch")
+	require.Len(t, sets[0].Args, 1)
+	assert.Same(t, cmps[0], sets[0].Args[0])
+
+	require.Equal(t, BlockIfFlags, f.Entry.Kind)
+	require.Len(t, f.Entry.Control, 1)
+	assert.Same(t, cmps[0], f.Entry.Control[0])
+}
+
+// TestLower_BranchComparesAgainOnceFlagsAreClobbered covers a branch whose comparison's flags are overwritten before
+// its block ends, which compares again as the block's last instruction instead
+func TestLower_BranchComparesAgainOnceFlagsAreClobbered(t *testing.T) {
+	// x64's add sets the flags, so it overwrites the ones a < b left
+	f := requireFunc(t, requireBuildSSA(t, `
+		fun f (a int, b int) -> int { let lt = a < b; let s = a + b; if lt { s } else { 0 } }`), "f")
+
+	require.Equal(t, BlockIfFlags, f.Entry.Kind)
+	require.Len(t, f.Entry.Control, 1)
+	require.NotEmpty(t, f.Entry.Values)
+	assert.Same(t, f.Entry.Values[len(f.Entry.Values)-1], f.Entry.Control[0], "the compare runs after everything else in the block")
+	assert.Equal(t, OpX64CMP, f.Entry.Control[0].Op)
+
+	assert.Len(t, findValues(f.Entry.Values, OpX64CMP), 1, "the compare whose flags were overwritten is dropped")
+	assert.Empty(t, findValues(f.Entry.Values, OpX64SETcc), "nothing reads the bool out of the flags")
+}
+
+// TestCond_Inverse covers each condition's inverse holding exactly when it doesn't
+func TestCond_Inverse(t *testing.T) {
+	tests := []struct {
+		cond    Cond
+		inverse Cond
+	}{
+		{CondEQ, CondNE},
+		{CondNE, CondEQ},
+		{CondLT, CondGE},
+		{CondGE, CondLT},
+		{CondLE, CondGT},
+		{CondGT, CondLE},
+	}
+
+	for _, tt := range tests {
+		assert.Equal(t, tt.inverse, tt.cond.Inverse())
 	}
 }
 
@@ -1766,7 +1855,7 @@ func TestGenSsa_Loop_BreakInConditionalExitsLoop(t *testing.T) {
 
 	require.Len(t, f.Entry.Successors, 1)
 	header := f.Entry.Successors[0]
-	require.Equal(t, BlockIf, header.Kind)
+	require.Equal(t, BlockIfFlags, header.Kind)
 	require.Len(t, header.Successors, 2)
 
 	// the breaking arm leaves the loop entirely rather than falling into the conditional's merge
@@ -1790,7 +1879,7 @@ func TestGenSsa_Loop_ContinueInConditionalTargetsHeader(t *testing.T) {
 
 	require.Len(t, f.Entry.Successors, 1)
 	header := f.Entry.Successors[0]
-	require.Equal(t, BlockIf, header.Kind)
+	require.Equal(t, BlockIfFlags, header.Kind)
 	require.Len(t, header.Successors, 2)
 
 	then := header.Successors[0]
@@ -2474,7 +2563,7 @@ func TestBlockedAt_DivideClobbersRdxAsItRuns(t *testing.T) {
 // requirePassedDivideCheck returns the block control reaches when b's divide check finds a nonzero divisor
 func requirePassedDivideCheck(t *testing.T, b *Block) *Block {
 	t.Helper()
-	require.Equal(t, BlockIf, b.Kind)
+	require.Equal(t, BlockIfFlags, b.Kind)
 	require.Len(t, b.Successors, 2)
 	require.Equal(t, BlockTerminate, b.Successors[0].Kind, "a zero divisor goes to the block that stops the program")
 	return b.Successors[1]

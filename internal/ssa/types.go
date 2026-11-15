@@ -49,7 +49,7 @@ func (v *Value) IsBinaryOp() bool {
 }
 
 func (v *Value) IsComparison() bool {
-	return v.Op.info().comparison
+	return v.Op.info().cond != CondNone
 }
 
 func (v *Value) IsConstant() bool {
@@ -75,6 +75,11 @@ func (v *Value) Slot() *Slot {
 	return s
 }
 
+func (v *Value) Cond() Cond {
+	c, _ := v.Value.(Cond)
+	return c
+}
+
 // Callee is the function an OpCall targets.
 func (v *Value) Callee() *Func {
 	f, _ := v.Value.(*Func)
@@ -87,6 +92,7 @@ const (
 	BlockUnset BlockKind = iota
 	BlockPlain
 	BlockIf
+	BlockIfFlags // takes Successors[0] when the flags in Control[0] satisfy Cond, and Successors[1] otherwise
 	BlockRet
 	BlockTerminate // the program stops inside this block, and nothing runs after it
 )
@@ -101,6 +107,7 @@ type Block struct {
 	Predecessors []*Block
 
 	Control []*Value
+	Cond    Cond
 }
 
 func (b *Block) indexOf(v *Value) int {

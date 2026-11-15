@@ -15,18 +15,8 @@ func lowerValueX64(v *Value) {
 	case OpNot:
 		v.Op = OpX64XORconst
 		v.Value = int32(1)
-	case OpEqual:
-		lowerComparison(v, OpX64CMP, OpX64SETE)
-	case OpNotEqual:
-		lowerComparison(v, OpX64CMP, OpX64SETNE)
-	case OpLess:
-		lowerComparison(v, OpX64CMP, OpX64SETL)
-	case OpLessEqual:
-		lowerComparison(v, OpX64CMP, OpX64SETLE)
-	case OpGreater:
-		lowerComparison(v, OpX64CMP, OpX64SETG)
-	case OpGreaterEqual:
-		lowerComparison(v, OpX64CMP, OpX64SETGE)
+	case OpEqual, OpNotEqual, OpLess, OpLessEqual, OpGreater, OpGreaterEqual:
+		lowerComparison(v, OpX64CMP, OpX64SETcc)
 	case OpLiteral:
 		v.Op = OpX64MOVconst
 	case OpLoad:

@@ -49,12 +49,7 @@ const (
 	OpX64NEG
 	OpX64XORconst // xor of Args[0] with the int32 in Value
 	OpX64CMP      // compares Args[0] with Args[1], leaving the outcome in the flags
-	OpX64SETE     // true when the flags in Args[0] say equal
-	OpX64SETNE    // true when the flags in Args[0] say not equal
-	OpX64SETL     // true when the flags in Args[0] say signed less
-	OpX64SETLE    // true when the flags in Args[0] say signed less or equal
-	OpX64SETG     // true when the flags in Args[0] say signed greater
-	OpX64SETGE    // true when the flags in Args[0] say signed greater or equal
+	OpX64SETcc    // true when the flags in Args[0] satisfy the Cond in Value
 	OpX64MOVconst // the constant in Value
 	OpX64MOVload  // reads from Offset past the pointer in Args[0]
 	OpX64MOVstore // writes Args[0] to Offset past the pointer in Args[1]
@@ -74,12 +69,7 @@ const (
 	OpARM64NEG
 	OpARM64EORconst // xor of Args[0] with the int32 in Value
 	OpARM64CMP      // compares Args[0] with Args[1], leaving the outcome in the flags
-	OpARM64CSETEQ   // true when the flags in Args[0] say equal
-	OpARM64CSETNE   // true when the flags in Args[0] say not equal
-	OpARM64CSETLT   // true when the flags in Args[0] say signed less
-	OpARM64CSETLE   // true when the flags in Args[0] say signed less or equal
-	OpARM64CSETGT   // true when the flags in Args[0] say signed greater
-	OpARM64CSETGE   // true when the flags in Args[0] say signed greater or equal
+	OpARM64CSET     // true when the flags in Args[0] satisfy the Cond in Value
 	OpARM64MOVconst // the constant in Value
 	OpARM64LDR      // reads from Offset past the pointer in Args[0]
 	OpARM64STR      // writes Args[0] to Offset past the pointer in Args[1]
@@ -105,8 +95,9 @@ type opInfo struct {
 	constant    bool
 	unary       bool
 	binary      bool
-	comparison  bool
 	associative bool
+
+	cond Cond
 }
 
 var (
@@ -126,12 +117,12 @@ var opcodeTable = [...]opInfo{
 	OpSubtract:     {name: "Subtract", binary: true},
 	OpMultiply:     {name: "Multiply", binary: true, associative: true},
 	OpDivide:       {name: "Divide", binary: true},
-	OpEqual:        {name: "Equal", comparison: true},
-	OpNotEqual:     {name: "NotEqual", comparison: true},
-	OpLess:         {name: "Less", comparison: true},
-	OpLessEqual:    {name: "LessEqual", comparison: true},
-	OpGreater:      {name: "Greater", comparison: true},
-	OpGreaterEqual: {name: "GreaterEqual", comparison: true},
+	OpEqual:        {name: "Equal", cond: CondEQ},
+	OpNotEqual:     {name: "NotEqual", cond: CondNE},
+	OpLess:         {name: "Less", cond: CondLT},
+	OpLessEqual:    {name: "LessEqual", cond: CondLE},
+	OpGreater:      {name: "Greater", cond: CondGT},
+	OpGreaterEqual: {name: "GreaterEqual", cond: CondGE},
 	OpNegate:       {name: "Negate", unary: true},
 	OpNot:          {name: "Not", unary: true},
 	OpCopy:         {name: "Copy"},
@@ -165,12 +156,7 @@ var opcodeTable = [...]opInfo{
 	OpX64NEG:         {name: "X64NEG", reg: regInfo{twoAddress: true}, clobberFlags: true},
 	OpX64XORconst:    {name: "X64XORconst", reg: regInfo{twoAddress: true}, clobberFlags: true},
 	OpX64CMP:         {name: "X64CMP"},
-	OpX64SETE:        {name: "X64SETE"},
-	OpX64SETNE:       {name: "X64SETNE"},
-	OpX64SETL:        {name: "X64SETL"},
-	OpX64SETLE:       {name: "X64SETLE"},
-	OpX64SETG:        {name: "X64SETG"},
-	OpX64SETGE:       {name: "X64SETGE"},
+	OpX64SETcc:       {name: "X64SETcc"},
 	OpX64MOVconst:    {name: "X64MOVconst", rematerializable: true, constant: true},
 	OpX64MOVload:     {name: "X64MOVload"},
 	OpX64MOVstore:    {name: "X64MOVstore", noResult: true},
@@ -188,12 +174,7 @@ var opcodeTable = [...]opInfo{
 	OpARM64NEG:      {name: "ARM64NEG"},
 	OpARM64EORconst: {name: "ARM64EORconst"},
 	OpARM64CMP:      {name: "ARM64CMP"},
-	OpARM64CSETEQ:   {name: "ARM64CSETEQ"},
-	OpARM64CSETNE:   {name: "ARM64CSETNE"},
-	OpARM64CSETLT:   {name: "ARM64CSETLT"},
-	OpARM64CSETLE:   {name: "ARM64CSETLE"},
-	OpARM64CSETGT:   {name: "ARM64CSETGT"},
-	OpARM64CSETGE:   {name: "ARM64CSETGE"},
+	OpARM64CSET:     {name: "ARM64CSET"},
 	OpARM64MOVconst: {name: "ARM64MOVconst", rematerializable: true, constant: true},
 	OpARM64LDR:      {name: "ARM64LDR"},
 	OpARM64STR:      {name: "ARM64STR", noResult: true},

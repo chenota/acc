@@ -32,6 +32,7 @@ const (
 	ARM64LDP
 	ARM64STP
 	ARM64B
+	ARM64Bcc // branches when the condition in its first operand holds
 	ARM64CBZ
 	ARM64CBNZ
 	ARM64BL
@@ -59,6 +60,7 @@ var arm64Mnemonics = map[ARM64Op]string{
 	ARM64LDP:  "ldp",
 	ARM64STP:  "stp",
 	ARM64B:    "b",
+	ARM64Bcc:  "b",
 	ARM64CBZ:  "cbz",
 	ARM64CBNZ: "cbnz",
 	ARM64BL:   "bl",
@@ -133,9 +135,10 @@ type ARM64Operand struct {
 func (i ARM64Inst) String() string {
 	var ops []string
 	for _, a := range i.Args {
-		if a.Kind != ARM64None {
-			ops = append(ops, a.text(i.Size))
+		if a.Kind == ARM64None || (i.Op == ARM64Bcc && a.Kind == ARM64Cond) {
+			continue
 		}
+		ops = append(ops, a.text(i.Size))
 	}
 	if len(ops) == 0 {
 		return i.mnemonic()
@@ -145,9 +148,12 @@ func (i ARM64Inst) String() string {
 
 func (i ARM64Inst) mnemonic() string {
 	m := arm64Mnemonics[i.Op]
-	if i.Op == ARM64LDR || i.Op == ARM64STR {
+	switch i.Op {
+	case ARM64LDR, ARM64STR:
 		// narrow accesses name their width, while words and doublewords take it from the register
 		m += map[int]string{1: "b", 2: "h"}[i.Size]
+	case ARM64Bcc:
+		m += "." + arm64CondNames[i.Args[0].Cond]
 	}
 	return m
 }
@@ -321,6 +327,8 @@ func (arm64) terminator(e *emitter[ARM64Inst], f *ssa.Func, b, next *ssa.Block) 
 		}
 		e.emit(ARM64Inst{Op: ARM64CBNZ, Size: cond.Type.Size(), Args: [3]ARM64Operand{arm64Reg(cond.Loc.Reg), arm64Sym(e.blockLabel(f, then))}})
 		arm64BranchUnlessNext(e, f, els, next)
+	case ssa.BlockIfFlags:
+		arm64Branch(e, f, b, next, b.Cond)
 	case ssa.BlockTerminate:
 		// the block's trap already stopped the program
 	case ssa.BlockRet:
@@ -329,6 +337,19 @@ func (arm64) terminator(e *emitter[ARM64Inst], f *ssa.Func, b, next *ssa.Block) 
 			e.emit(ARM64Inst{Op: ARM64B, Args: [3]ARM64Operand{arm64Sym(e.epilogueLabel(f))}})
 		}
 	}
+}
+
+// arm64Branch branches to b's first successor when the flags satisfy cond and its second otherwise, falling into
+// whichever one comes next instead of branching to it
+func arm64Branch(e *emitter[ARM64Inst], f *ssa.Func, b, next *ssa.Block, cond ssa.Cond) {
+	then, els := b.Successors[0], b.Successors[1]
+	if then == next {
+		e.emit(ARM64Inst{Op: ARM64Bcc, Args: [3]ARM64Operand{arm64Cond(arm64Conds[cond.Inverse()]), arm64Sym(e.blockLabel(f, els))}})
+		return
+	}
+
+	e.emit(ARM64Inst{Op: ARM64Bcc, Args: [3]ARM64Operand{arm64Cond(arm64Conds[cond]), arm64Sym(e.blockLabel(f, then))}})
+	arm64BranchUnlessNext(e, f, els, next)
 }
 
 func arm64BranchUnlessNext(e *emitter[ARM64Inst], f *ssa.Func, target, next *ssa.Block) {
@@ -358,13 +379,13 @@ var arm64BinaryOps = map[ssa.Op]ARM64Op{
 	ssa.OpARM64SDIV: ARM64SDIV,
 }
 
-var arm64SetConds = map[ssa.Op]ARM64CondCode{
-	ssa.OpARM64CSETEQ: ARM64EQ,
-	ssa.OpARM64CSETNE: ARM64NE,
-	ssa.OpARM64CSETLT: ARM64LT,
-	ssa.OpARM64CSETLE: ARM64LE,
-	ssa.OpARM64CSETGT: ARM64GT,
-	ssa.OpARM64CSETGE: ARM64GE,
+var arm64Conds = map[ssa.Cond]ARM64CondCode{
+	ssa.CondEQ: ARM64EQ,
+	ssa.CondNE: ARM64NE,
+	ssa.CondLT: ARM64LT,
+	ssa.CondLE: ARM64LE,
+	ssa.CondGT: ARM64GT,
+	ssa.CondGE: ARM64GE,
 }
 
 func (arm64) value(e *emitter[ARM64Inst], v *ssa.Value) error {
@@ -395,8 +416,8 @@ func (arm64) value(e *emitter[ARM64Inst], v *ssa.Value) error {
 	case ssa.OpARM64CMP:
 		// steal size from the things being compared
 		e.emit(ARM64Inst{Op: ARM64CMP, Size: arm64RegSize(v.Args[0].Type.Size()), Args: [3]ARM64Operand{arm64Reg(v.Args[0].Loc.Reg), arm64Reg(v.Args[1].Loc.Reg)}})
-	case ssa.OpARM64CSETEQ, ssa.OpARM64CSETNE, ssa.OpARM64CSETLT, ssa.OpARM64CSETLE, ssa.OpARM64CSETGT, ssa.OpARM64CSETGE:
-		e.emit(ARM64Inst{Op: ARM64CSET, Size: arm64RegSize(size), Args: [3]ARM64Operand{arm64Reg(v.Loc.Reg), arm64Cond(arm64SetConds[v.Op])}})
+	case ssa.OpARM64CSET:
+		e.emit(ARM64Inst{Op: ARM64CSET, Size: arm64RegSize(size), Args: [3]ARM64Operand{arm64Reg(v.Loc.Reg), arm64Cond(arm64Conds[v.Cond()])}})
 	case ssa.OpARM64EORconst:
 		// xors its operand with the constant lowering left in v
 		e.emit(ARM64Inst{Op: ARM64EOR, Size: arm64RegSize(size), Args: [3]ARM64Operand{arm64Reg(v.Loc.Reg), arm64Reg(v.Args[0].Loc.Reg), arm64Imm(int64(v.Value.(int32)))}})

@@ -121,12 +121,20 @@ func verifyTerminator(b *Block) error {
 		if len(b.Successors) != 1 || len(b.Control) != 0 {
 			return fmt.Errorf("plain block %d has %d successors and %d control values", b.Id, len(b.Successors), len(b.Control))
 		}
-	case BlockIf:
+	case BlockIf, BlockIfFlags:
 		if len(b.Successors) != 2 || len(b.Control) != 1 {
 			return fmt.Errorf("if block %d has %d successors and %d control values", b.Id, len(b.Successors), len(b.Control))
 		}
-		if c := b.Control[0]; c != nil && !types.Equal(types.Bool(), c.Type) {
-			return fmt.Errorf("if block %d branches on v%d, which is not a bool", b.Id, c.Id)
+
+		want := types.Bool()
+		if b.Kind == BlockIfFlags {
+			want = types.Flags()
+		}
+		if c := b.Control[0]; c != nil && !types.Equal(want, c.Type) {
+			return fmt.Errorf("if block %d branches on v%d, which is %s rather than %s", b.Id, c.Id, c.Type, want)
+		}
+		if b.Kind == BlockIfFlags && b.Cond == CondNone {
+			return fmt.Errorf("if block %d branches on flags without a condition", b.Id)
 		}
 	case BlockTerminate:
 		if len(b.Successors) != 0 || len(b.Control) != 0 {
@@ -251,6 +259,13 @@ func verifyFlags(f *Func) error {
 				held = v
 			case v.Op.info().clobberFlags:
 				held = nil
+			}
+		}
+
+		// the terminator reads its flags once every instruction has run
+		for _, c := range b.Control {
+			if c.Type.IsFlags() && c != held {
+				return fmt.Errorf("block %d branches on the flags v%d set, which are gone by the time it ends", b.Id, c.Id)
 			}
 		}
 	}

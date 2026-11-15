@@ -1,6 +1,7 @@
 package codegen
 
 import (
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -259,6 +260,35 @@ func TestCodegen_Conditional_TestsConditionByte(t *testing.T) {
 	assert.Contains(t, []string{"je", "jne"}, mnemonic(insts[i+1]), "the test feeds a conditional jump")
 }
 
+func TestCodegen_Conditional_ComparisonJumpsOnFlags(t *testing.T) {
+	tests := []struct {
+		op   string
+		jump string
+	}{
+		{op: "==", jump: "je"},
+		{op: "!=", jump: "jne"},
+		{op: "<", jump: "jl"},
+		{op: "<=", jump: "jle"},
+		{op: ">", jump: "jg"},
+		{op: ">=", jump: "jge"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.op, func(t *testing.T) {
+			asm := requireGeneratesAssembly(t, fmt.Sprintf(`
+				fun f (a int, b int) -> int { if a %s b { 1 } else { 2 } }
+				fun main () -> int { return 0; }
+			`, tt.op))
+
+			// the jump reads the compare's flags straight away, rather than a bool set out of them
+			insts := instructions(asm)
+			i := slices.Index(insts, requireOnly(t, asm, "cmpl"))
+			require.Less(t, i+1, len(insts))
+			assert.Equal(t, tt.jump, mnemonic(insts[i+1]))
+		})
+	}
+}
+
 func TestCodegen_Jumps_TargetLabelsDefinedOnce(t *testing.T) {
 	asm := requireGeneratesAssembly(t, `
 		fun f (n int) -> int { if n < 0 { return 1; }; if n == 0 { 2 } elif n == 1 { 3 } else { 4 } }
@@ -278,7 +308,7 @@ func TestCodegen_Jumps_TargetLabelsDefinedOnce(t *testing.T) {
 	lines := strings.Split(asm, "\n")
 	for i, line := range lines {
 		inst, ok := strings.CutPrefix(line, "\t")
-		if !ok || !slices.Contains([]string{"jmp", "je", "jne"}, mnemonic(inst)) {
+		if !ok || !strings.HasPrefix(mnemonic(inst), "j") {
 			continue
 		}
 		ops := operands(inst)
@@ -385,6 +415,35 @@ func TestCodegen_ARM64_Negate_IntoWordRegister(t *testing.T) {
 
 	// a arrives in w0, which is also where the result leaves from
 	assert.Contains(t, instructions(asm), "neg w0, w0")
+}
+
+func TestCodegen_ARM64_Conditional_ComparisonBranchesOnFlags(t *testing.T) {
+	tests := []struct {
+		op     string
+		branch string
+	}{
+		{op: "==", branch: "b.eq"},
+		{op: "!=", branch: "b.ne"},
+		{op: "<", branch: "b.lt"},
+		{op: "<=", branch: "b.le"},
+		{op: ">", branch: "b.gt"},
+		{op: ">=", branch: "b.ge"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.op, func(t *testing.T) {
+			asm := requireGeneratesARM64(t, fmt.Sprintf(`
+				fun f (a int, b int) -> int { if a %s b { 1 } else { 2 } }
+				fun main () -> int { return 0; }
+			`, tt.op))
+
+			// the branch reads the compare's flags straight away, rather than a bool set out of them
+			insts := instructions(asm)
+			i := slices.Index(insts, requireOnly(t, asm, "cmp"))
+			require.Less(t, i+1, len(insts))
+			assert.Equal(t, tt.branch, mnemonic(insts[i+1]))
+		})
+	}
 }
 
 func TestCodegen_ARM64_Comparison_ComparesAtOperandWidth(t *testing.T) {
@@ -539,6 +598,7 @@ func TestX64Inst_String(t *testing.T) {
 		{name: "sign extend long", inst: X64Inst{Op: X64SignExtendA, Size: 4}, want: "cdq"},
 		{name: "sign extend quad", inst: X64Inst{Op: X64SignExtendA, Size: 8}, want: "cqo"},
 		{name: "jump to label", inst: X64Inst{Op: X64JMP, Dst: x64Sym(".Lmain.ret")}, want: "jmp .Lmain.ret"},
+		{name: "conditional jump", inst: X64Inst{Op: X64JGE, Dst: x64Sym(".Lf.2")}, want: "jge .Lf.2"},
 		{name: "indirect call", inst: X64Inst{Op: X64CALL, Dst: X64Operand{Kind: X64Indirect, Reg: target.Reg11}}, want: "call *%r11"},
 		{name: "rip relative", inst: X64Inst{Op: X64LEA, Size: 8, Src: X64Operand{Kind: X64RipRel, Sym: "f"}, Dst: x64Reg(target.RegC)}, want: "leaq f(%rip), %rcx"},
 	}
@@ -568,6 +628,7 @@ func TestARM64Inst_String(t *testing.T) {
 		{name: "three registers", inst: ARM64Inst{Op: ARM64SDIV, Size: 4, Args: [3]ARM64Operand{arm64Reg(target.RegX2), arm64Reg(target.RegX0), arm64Reg(target.RegX1)}}, want: "sdiv w2, w0, w1"},
 		{name: "trap", inst: ARM64Inst{Op: ARM64BRK, Args: [3]ARM64Operand{arm64Imm(0)}}, want: "brk #0"},
 		{name: "condition", inst: ARM64Inst{Op: ARM64CSET, Size: 4, Args: [3]ARM64Operand{arm64Reg(target.RegX5), arm64Cond(ARM64GE)}}, want: "cset w5, ge"},
+		{name: "conditional branch", inst: ARM64Inst{Op: ARM64Bcc, Args: [3]ARM64Operand{arm64Cond(ARM64LE), arm64Sym(".Lf.2")}}, want: "b.le .Lf.2"},
 		{name: "branch with link", inst: ARM64Inst{Op: ARM64BL, Args: [3]ARM64Operand{arm64Sym("f")}}, want: "bl f"},
 		{name: "indirect branch with link", inst: ARM64Inst{Op: ARM64BLR, Size: 8, Args: [3]ARM64Operand{arm64Reg(target.RegX9)}}, want: "blr x9"},
 		{name: "ELF page", inst: ARM64Inst{Op: ARM64ADRP, Size: 8, Args: [3]ARM64Operand{arm64Reg(target.RegX1), arm64Reloc("f", ARM64RelocELFPage)}}, want: "adrp x1, f"},
