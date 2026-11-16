@@ -1,0 +1,8 @@
+fun pick (x int) -> int {
+    let c = if true { true } else { false };
+    if c { x } else { 0 }
+}
+
+fun main () -> int {
+    return pick(42);
+}

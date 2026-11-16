@@ -412,7 +412,7 @@ func TestCodegen_ARM64_Arithmetic_ThreeRegisterWord(t *testing.T) {
 
 func TestCodegen_ARM64_Divide_TrapIsLaidOutAfterTheDivide(t *testing.T) {
 	asm := requireGeneratesARM64(t, `
-		fun div (a int) -> int { return a / 3; }
+		fun div (a int, b int) -> int { return a / b; }
 		fun main () -> int { return 0; }
 	`)
 

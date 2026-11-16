@@ -1,6 +1,7 @@
 package ssa
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"slices"
@@ -546,6 +547,115 @@ func TestBranchFold_NegationReadElsewhereStays(t *testing.T) {
 	assert.Same(t, xors[0], throughCopies(test.Args[0]))
 }
 
+// blocksOfKind returns f's blocks that end the way kind does
+func blocksOfKind(f *Func, kind BlockKind) []*Block {
+	var bs []*Block
+	for _, b := range f.Blocks {
+		if b.Kind == kind {
+			bs = append(bs, b)
+		}
+	}
+	return bs
+}
+
+// requireOnlyBlock returns f's one block of kind
+func requireOnlyBlock(t *testing.T, f *Func, kind BlockKind) *Block {
+	t.Helper()
+	bs := blocksOfKind(f, kind)
+	require.Len(t, bs, 1)
+	return bs[0]
+}
+
+// TestBranchFold_ConstantConditionTakesOneArm covers a branch on a constant becoming a jump into the arm it always
+// takes, which leaves the merge with one way in and so nothing to merge
+func TestBranchFold_ConstantConditionTakesOneArm(t *testing.T) {
+	tests := []struct {
+		cond string
+		want func(t *testing.T, v *Value)
+	}{
+		{"true", func(t *testing.T, v *Value) { assert.Equal(t, OpParam, v.Op, "the consequent returns x") }},
+		{"false", func(t *testing.T, v *Value) {
+			assert.Equal(t, OpX64MOVconst, v.Op)
+			assert.Equal(t, int32(2), v.Value, "the alternative returns 2")
+		}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.cond, func(t *testing.T) {
+			f := requireFunc(t, requireBuildSSA(t, fmt.Sprintf(`fun f (x int) -> int { if %s { x } else { 2 } }`, tt.cond)), "f")
+
+			assert.Empty(t, blocksOfKind(f, BlockIf), "nothing is left to decide")
+			assert.Empty(t, findValues(slices.Collect(f.OrderedValues()), OpPhi), "the merge has one way in")
+			tt.want(t, throughCopies(requireReturned(t, requireOnlyBlock(t, f, BlockRet))))
+		})
+	}
+}
+
+// TestBranchFold_ConstantDivisor covers a constant divisor settling its zero check: a nonzero one never stops the
+// program, and a zero one always does
+func TestBranchFold_ConstantDivisor(t *testing.T) {
+	t.Run("nonzero", func(t *testing.T) {
+		f := requireFunc(t, requireBuildSSA(t, `fun f (x int) -> int { x / 5 }`), "f")
+
+		assert.Empty(t, blocksOfKind(f, BlockIf), "there's no zero check")
+		assert.Empty(t, blocksOfKind(f, BlockTerminate), "there's nothing to trap on")
+		assert.Len(t, findValues(slices.Collect(f.OrderedValues()), OpX64IDIV), 1)
+	})
+
+	t.Run("zero", func(t *testing.T) {
+		f := requireFunc(t, requireBuildSSA(t, `fun f (x int) -> int { x / 0 }`), "f")
+
+		assert.Empty(t, blocksOfKind(f, BlockIf), "there's no zero check")
+		requireOnlyBlock(t, f, BlockTerminate)
+		assert.Empty(t, blocksOfKind(f, BlockRet), "f never gets to return")
+		assert.Empty(t, findValues(slices.Collect(f.OrderedValues()), OpX64IDIV), "the divide never runs")
+	})
+}
+
+// TestBranchFold_SettledPhiFoldsTheNextBranch covers folding one branch merging a single constant into a phi, which a
+// later branch on that phi then folds on too
+func TestBranchFold_SettledPhiFoldsTheNextBranch(t *testing.T) {
+	f := requireFunc(t, requireBuildSSA(t, `
+		fun f (x int) -> int { let c = if true { true } else { false }; if c { x } else { 0 } }`), "f")
+
+	assert.Empty(t, blocksOfKind(f, BlockIf), "both branches fold")
+	assert.Equal(t, OpParam, throughCopies(requireReturned(t, requireOnlyBlock(t, f, BlockRet))).Op)
+}
+
+// TestBranchFold_LoopThatAlwaysBreaks covers a loop that breaks on its first pass losing its back edge, which settles
+// the header's phi into the value from before the loop
+func TestBranchFold_LoopThatAlwaysBreaks(t *testing.T) {
+	f := requireFunc(t, requireBuildSSA(t, `
+		fun f (n int) -> int { let i = n; loop { if true { break; }; i += 1; }; i }`), "f")
+
+	assert.Empty(t, blocksOfKind(f, BlockIf))
+	assert.Empty(t, findValues(slices.Collect(f.OrderedValues()), OpPhi), "nothing comes back around to the header")
+	assert.Equal(t, OpParam, throughCopies(requireReturned(t, requireOnlyBlock(t, f, BlockRet))).Op)
+}
+
+// TestBranchFold_PhiKeepsTheOperandsOfEdgesLeft covers a merge losing one of several ways in, where each phi has to
+// drop exactly the operand that came along it
+func TestBranchFold_PhiKeepsTheOperandsOfEdgesLeft(t *testing.T) {
+	f := requireFunc(t, requireBuildSSA(t, `
+		fun f (c bool) -> int { loop { if c { break 1; }; if false { break 2; }; break 3; } }`), "f")
+
+	branch := requireOnlyBlock(t, f, BlockIf)
+	exit := requireOnlyBlock(t, f, BlockRet)
+	phi := requireReturned(t, exit)
+	require.Equal(t, OpPhi, phi.Op)
+	require.Len(t, phi.Args, 2, "the break with 2 is gone")
+	require.Len(t, exit.Predecessors, 2)
+
+	// c being true takes the first arm straight out with 1, and the other way out leaves with 3
+	for i, p := range exit.Predecessors {
+		want := int32(3)
+		if p == branch.Successors[0] {
+			want = 1
+		}
+		assert.Equal(t, want, throughCopies(phi.Args[i]).Value, "operand %d", i)
+	}
+}
+
 // TestCond_Inverse covers each condition's inverse holding exactly when it doesn't
 func TestCond_Inverse(t *testing.T) {
 	tests := []struct {
@@ -638,18 +748,18 @@ func TestLower_NotFlipsTheLowBit(t *testing.T) {
 }
 
 func TestUnaryFold_BranchConditionIsKept(t *testing.T) {
-	// debug is read by the not, which folds away, and by the branch, which doesn't
-	f := requireFunc(t, requireBuildSSA(t, `
-		fun f () -> int { let debug = false; let quiet = !debug; if debug { 1 } else { 2 } }`), "f")
-	assert.Empty(t, findValues(f.Entry.Values, OpX64XORconst), "the not folds away")
+	// debug is read by the not, which folds away, and by the branch, which doesn't until branchFold
+	f := requireFuncAfterStage(t, `
+		fun f () -> int { let debug = false; let quiet = !debug; if debug { 1 } else { 2 } }
+		fun main () -> int { 0 }`, "f", "unaryFold")
+	assert.Empty(t, findValues(f.Entry.Values, OpNot), "the not folds away")
 
 	require.Equal(t, BlockIf, f.Entry.Kind)
-	require.Len(t, f.Entry.Control, 1)
-	test := f.Entry.Control[0]
-	require.Equal(t, OpX64TEST, test.Op)
-	require.Len(t, test.Args, 1, "the branch keeps its condition")
-	assert.Equal(t, OpX64MOVconst, test.Args[0].Op)
-	assert.Equal(t, false, test.Args[0].Value)
+	require.Len(t, f.Entry.Control, 1, "the branch keeps its condition")
+	cond := f.Entry.Control[0]
+	assert.Equal(t, OpLiteral, cond.Op)
+	assert.Equal(t, false, cond.Value)
+	assert.GreaterOrEqual(t, f.Entry.indexOf(cond), 0, "the condition is still in the entry block")
 }
 
 func TestLowerCalls_ResultAndClobbers(t *testing.T) {
@@ -1504,6 +1614,40 @@ func requireBuildSSAFor(t *testing.T, tgt *target.Target, src string) []*Func {
 	result, err := BuildAndAllocate(newFuncs, WithTarget(tgt))
 	require.NoError(t, err)
 	return result
+}
+
+// errStageReached stops the pipeline once requireFuncAfterStage has what it came for
+var errStageReached = errors.New("stage reached")
+
+// requireFuncAfterStage builds src and returns the function called name as it stood right after stage, before any
+// later stage got to it
+func requireFuncAfterStage(t *testing.T, src, name, stage string) *Func {
+	t.Helper()
+	tokens, err := lexer.Tokenize(strings.NewReader(src))
+	require.NoError(t, err)
+	funcs, err := parser.ParseProgram(tokens)
+	require.NoError(t, err)
+	analyzed, err := semantic.Analyze(funcs)
+	require.NoError(t, err)
+
+	old := stageHooks
+	t.Cleanup(func() { stageHooks = old })
+
+	var found *Func
+	stageHooks = append(slices.Clone(old), func(f *Func, s string, next func() error) error {
+		if err := next(); err != nil {
+			return err
+		}
+		if s == stage && f.Name() == name {
+			found = f
+			return errStageReached
+		}
+		return nil
+	})
+
+	_, err = BuildAndAllocate(analyzed, WithTarget(testTarget))
+	require.ErrorIs(t, err, errStageReached, "%s never reached %s", name, stage)
+	return found
 }
 
 // testTarget is the target unit tests compile for, whatever buildcfg resolved

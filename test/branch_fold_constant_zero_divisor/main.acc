@@ -1,0 +1,5 @@
+fun div (a int) -> int { return a / 0; }
+
+fun main () -> int {
+    return div(10);
+}
