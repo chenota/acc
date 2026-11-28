@@ -394,7 +394,7 @@ Type     = "fun" "(" [ Typelist ] ")" [ "->" Type ]
 Typelist = Type { "," Type } [ "," ] ;
 ```
 
-### Vertical Slice 12: Introduce ARM64 [Work in Progress]
+### Vertical Slice 12: Introduce ARM64 [Complete]
 
 This one is huge. I'd like to introduce ARM64 (Linux and MacOS) as a target for ACC.
 
@@ -457,7 +457,7 @@ Type     = "fun" "(" [ Typelist ] ")" [ "->" Type ]
 Typelist = Type { "," Type } [ "," ] ;
 ```
 
-### Vertical Slice 13: More Integer Sizes [Not Started]
+### Vertical Slice 13: More Integer Sizes [Work in Progress]
 
 To support file reading `acc` is going to need some more integer sizes.
 
