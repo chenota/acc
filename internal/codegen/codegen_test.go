@@ -591,13 +591,12 @@ func TestCodegen_ARM64_FuncAddr_PageThenOffset(t *testing.T) {
 func TestCodegen_ARM64_ClosureCall_BranchesThroughCodePointer(t *testing.T) {
 	asm := requireGeneratesARM64(t, `
 		fun g () -> int { return 1; }
-		fun main () -> int { let h = g; return h(); }
+		fun run (h fun () -> int) -> int { return h(); }
+		fun main () -> int { return run(g); }
 	`)
 
-	ptr := operands(requireOnly(t, asm, "adrp"))
-	require.NotEmpty(t, ptr)
-
-	assert.Contains(t, instructions(asm), "blr "+ptr[0])
+	// run can't know what h is, and h's code pointer arrives as its first argument leaf
+	assert.Equal(t, []string{"x0"}, operands(requireOnly(t, asm, "blr")))
 }
 
 func TestCodegen_ARM64_Not_FlipsLowBit(t *testing.T) {

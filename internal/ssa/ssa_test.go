@@ -683,7 +683,10 @@ func TestLower_MemoryAndCallsBecomeMachineOps(t *testing.T) {
 		pointer = `fun main () -> int { let a = 10; let b = &a; *b = 20; return *b; }`
 		field   = `fun main () -> int { let t = (1, 2); let p = &t; let q = &(*p).1; return *q; }`
 		call    = `fun f () -> int { return 1; } fun main () -> int { return f(); }`
-		closure = `fun main () -> int { let x = 10; let f = fun (y int) -> int { return x + y; }; return f(2); }`
+		// pick hides which closure comes back, so main's call stays indirect
+		closure = `
+			fun pick (f fun (int) -> int) -> fun (int) -> int { return f; }
+			fun main () -> int { let x = 10; let f = fun (y int) -> int { return x + y; }; return pick(f)(2); }`
 	)
 
 	tests := []struct {
@@ -1566,6 +1569,50 @@ func TestHeapify_AddressCarriedOnlyAroundInnerLoopStaysOnFrame(t *testing.T) {
 	assert.NotNil(t, slotNamed(f, "y"))
 }
 
+func TestHeapify_KnownClosureWritingThroughCaptureLeavesItOnFrame(t *testing.T) {
+	f := requireFunc(t, requireBuildSSA(t, `
+		fun main () -> int {
+			let x = 5;
+			let set = fun () { x = 20; };
+			set();
+			return x;
+		}`), "main")
+
+	// the callee only writes through x's box, which its summary shows never reaches the heap
+	assert.Empty(t, findAllocations(f))
+	assert.NotNil(t, slotNamed(f, "x"))
+	requireEnvSlot(t, f)
+}
+
+func TestHeapify_KnownClosurePointerArgumentStaysOnFrame(t *testing.T) {
+	f := requireFunc(t, requireBuildSSA(t, `
+		fun main () -> int {
+			let x = 5;
+			let f = fun (p *int) -> int { return *p + 1; };
+			return f(&x);
+		}`), "main")
+
+	// the callee is known, so its summary replaces the assumption that every closure argument escapes
+	assert.Empty(t, findAllocations(f))
+	assert.NotNil(t, slotNamed(f, "x"))
+}
+
+func TestHeapify_KnownClosureLeakingCaptureThroughHeapHeapifiesIt(t *testing.T) {
+	f := requireFunc(t, requireBuildSSA(t, `
+		fun stash (r **int, p *int) { *r = p; }
+		fun mk (r **int) {
+			let x = 1;
+			let f = fun () { stash(r, &x); };
+			f();
+		}
+		fun main () -> int { let z = 0; let p = &z; mk(&p); return *p; }`), "mk")
+
+	// the environment itself stays put, but the callee stores x's box through r, so x has to outlive mk
+	requireEnvSlot(t, f)
+	requireAllocate(t, f)
+	assert.Nil(t, slotNamed(f, "x"))
+}
+
 // requireReturned unwraps b's single result and hands back the value feeding it.
 func requireReturned(t *testing.T, b *Block) *Value {
 	t.Helper()
@@ -1926,14 +1973,25 @@ func requireLoadFrom(t *testing.T, f *Func, ptr *Value) *Value {
 }
 
 func TestGenSsa_ClosureCall_OperandOrder(t *testing.T) {
-	funcs := requireBuildSSA(t, `fun main () -> int {
-		let x = 10;
-		let f = fun (y int, z int) -> int { return x + y + z; };
-		return f(2, 3);
-	}`)
+	funcs := requireBuildSSA(t, `
+		fun apply (f fun (int, int) -> int) -> int { return f(2, 3); }
+		fun main () -> int {
+			let x = 10;
+			return apply(fun (y int, z int) -> int { return x + y + z; });
+		}`)
 
-	f := requireFunc(t, funcs, "main")
-	call := requireClosureCall(t, funcs, "main")
+	// a closure value is its code pointer followed by its environment
+	pass := requireCall(t, funcs, "main")
+	require.Len(t, pass.CallArgs(), 2)
+	code := throughCopies(pass.CallArgs()[0])
+	require.Equal(t, OpX64LEAQrip, code.Op)
+	assert.Equal(t, "main.func0", code.Callee().Name())
+	env := throughCopies(pass.CallArgs()[1])
+	require.Equal(t, OpX64LEAQslot, env.Op)
+	assert.Same(t, requireEnvSlot(t, requireFunc(t, funcs, "main")), env.Slot())
+
+	// apply can't know which closure it was handed, so it calls through the pointer
+	call := requireClosureCall(t, funcs, "apply")
 
 	// the code pointer and the environment are the only operands ahead of the two ABI arguments
 	require.Len(t, call.Args, 4)
@@ -1942,22 +2000,20 @@ func TestGenSsa_ClosureCall_OperandOrder(t *testing.T) {
 	// they travel out of band, so the arguments start at the first arg register
 	assertInArgRegisters(t, call.CallArgs())
 
-	// the first operand names the lifted lambda directly
-	code := throughCopies(call.Args[0])
-	require.Equal(t, OpX64LEAQrip, code.Op)
-	assert.Equal(t, "main.func0", code.Callee().Name())
+	// the code pointer is the closure's first leaf and the environment its second
+	codeIn := throughCopies(call.Args[0])
+	require.Equal(t, OpParam, codeIn.Op)
+	assert.Equal(t, 0, codeIn.Value)
+	envIn := throughCopies(call.Args[1])
+	require.Equal(t, OpParam, envIn.Op)
+	assert.Equal(t, 1, envIn.Value)
 
 	// the callee reads its captures out of the context register, so the environment has to land there
 	assert.Equal(t, OpCopy, call.Args[1].Op, "the environment must be placed by a copy into its register")
 	assert.Equal(t, NewReg(testTarget.ClosureContext), call.Args[1].Loc)
 
-	// the second is the environment, which the unknown target can't leak, so it stays on the frame
-	env := throughCopies(call.Args[1])
-	require.Equal(t, OpX64LEAQslot, env.Op)
-	assert.Same(t, requireEnvSlot(t, f), env.Slot())
-
 	// the code pointer travels in the closure itself, so nothing loads it out of the environment
-	assert.Empty(t, findValues(f.Entry.Values, OpX64MOVload),
+	assert.Empty(t, findValues(requireFunc(t, funcs, "apply").Entry.Values, OpX64MOVload),
 		"the code pointer must not be read through memory")
 }
 

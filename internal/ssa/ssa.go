@@ -86,6 +86,8 @@ var stagesBeforeEscape = []stage{
 	{"pruneUnreachable", pruneUnreachable},
 	// run memory/register optimizations on unoptimized function bodies
 	{"mem2reg", mem2reg},
+	// lower known procedure calls
+	{"knownprocs", knownprocs},
 }
 
 // stagesAfterEscape place escaping slots on the heap, then optimize and allocate

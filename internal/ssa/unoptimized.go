@@ -57,11 +57,13 @@ func (m *Module) buildFuncBody(n *ir.Node) error {
 func (b *builder) bindCaptures(n *ir.Node) {
 	captures := n.Captures()
 	if len(captures) == 0 {
+		b.targetFunc.Env = types.Unit()
 		return
 	}
 
 	envType := closureEnvType(n)
 	env := b.targetFunc.appendValue(OpClosurePtr, types.Pointer(envType), b.currentBlock)
+	b.targetFunc.Env = envType
 
 	for i, sym := range captures {
 		field := addr{Ptr: env}.OffsetBy(envType.Offset(i))

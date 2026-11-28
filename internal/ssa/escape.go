@@ -1,5 +1,7 @@
 package ssa
 
+import "slices"
+
 // slotEscapes determines the frame slots whose storage outlives the call or the loop iteration that declared them.
 func (f *Func) slotEscapes() []*Slot {
 	sinks := f.heapSeeds()
@@ -116,17 +118,15 @@ func (f *Func) escapeSummary() []paramSummary {
 		resultResults[i] = walk(f, resultSinks)
 	}
 
-	// empty escapes map
-	f.escapes = make([]paramSummary, len(f.Params))
+	incoming := f.incomingValues()
+	f.escapes = make([]paramSummary, len(incoming))
 
-	// fill out each parameter's entry
-	paramValues := f.paramValues()
-	for i := range len(f.Params) {
-		if d, ok := heapResults[valueNode(paramValues[i])]; ok {
+	for i, in := range incoming {
+		if d, ok := heapResults[valueNode(in)]; ok {
 			f.escapes[i].heap = new(d)
 		}
 		for j := range len(f.Results) {
-			if d, ok := resultResults[j][valueNode(paramValues[i])]; ok {
+			if d, ok := resultResults[j][valueNode(in)]; ok {
 				f.escapes[i].results = append(f.escapes[i].results, new(d))
 			} else {
 				f.escapes[i].results = append(f.escapes[i].results, nil)
@@ -137,11 +137,33 @@ func (f *Func) escapeSummary() []paramSummary {
 	return f.escapes
 }
 
-// conservativeSummary assumes every parameter of f reaches the heap itself.
+// incomingValues are the values f receives from a static call in operand order
+func (f *Func) incomingValues() []*Value {
+	if !f.hasEnv() {
+		return f.paramValues()
+	}
+	return slices.Concat([]*Value{f.closurePtr()}, f.paramValues())
+}
+
+// closurePtr is f's incoming environment pointer, or nil if nothing reads it
+func (f *Func) closurePtr() *Value {
+	for v := range f.UnorderedValues() {
+		if v.Op == OpClosurePtr {
+			return v
+		}
+	}
+	return nil
+}
+
+// conservativeSummary assumes every parameter of f reaches the heap itself, and everything f's environment holds does too.
 func (f *Func) conservativeSummary() []paramSummary {
-	summary := make([]paramSummary, len(f.Params))
+	summary := make([]paramSummary, len(f.incomingValues()))
 	for i := range summary {
 		summary[i] = paramSummary{heap: new(0), results: make([]*int, len(f.Results))}
+	}
+	if f.hasEnv() {
+		// only loads ever read the environment pointer, so the environment itself stays put
+		summary[0].heap = new(1)
 	}
 	return summary
 }
@@ -167,6 +189,7 @@ type seed struct {
 	derefs int
 }
 
+// a paramSummary describes one operand a static call hands its callee
 type paramSummary struct {
 	heap    *int   // lowest deref count from the parameter to the heap (nil if this param never reaches the heap)
 	results []*int // lowest deref count from the parameter to each result leaf (nil if no connection between this param and result)

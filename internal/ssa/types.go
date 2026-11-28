@@ -33,9 +33,11 @@ func (v *Value) IsCall() bool {
 
 // CallArgs returns the operands of a call that are ABI arguments
 func (v *Value) CallArgs() []*Value {
-	if v.Op.info().closureCall {
-		// code pointer and env come before arguments
-		return v.Args[2:]
+	switch {
+	case v.Op.info().closureCall:
+		return v.Args[2:] // code pointer and env come before arguments
+	case v.Callee() != nil && v.Callee().hasEnv():
+		return v.Args[1:] // static call using environment; only environment comes before arguments
 	}
 	return v.Args
 }
@@ -163,6 +165,7 @@ type Func struct {
 
 	Params  []*types.Type
 	Results []*types.Type
+	Env     *types.Type
 
 	valueId int
 	blockId int
@@ -227,14 +230,13 @@ func (f *Func) heapSeeds() []seed {
 			seeds = append(seeds, seed{valueNode(v.Args[0]), 0})
 		case OpClosureCall:
 			// unknown callee, so every argument is assumed to escape
-			// TODO: turn as many closures into static calls as possible in an optimization step
 			// environment itself can't escape so start at a surplus
 			seeds = append(seeds, seed{valueNode(v.Args[1]), 1})
 			for _, arg := range v.CallArgs() {
 				seeds = append(seeds, seed{valueNode(arg), 0})
 			}
 		case OpStaticCall:
-			// use callee's summary to figure out which paramters reach the heap and at what level
+			// use callee's summary to figure out which operands (environment included) reach the heap and at what level
 			for i, s := range v.Callee().escapeSummary() {
 				if s.heap != nil {
 					seeds = append(seeds, seed{valueNode(v.Args[i]), *s.heap})
@@ -467,6 +469,10 @@ func (f *Func) SlotValues(s *Slot) iter.Seq[*Value] {
 			}
 		}
 	}
+}
+
+func (f *Func) hasEnv() bool {
+	return f.Env != nil && !f.Env.IsUnit()
 }
 
 type Loop struct {

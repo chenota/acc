@@ -56,8 +56,9 @@ func (f *Func) requiredLocations(v *Value) (operands []Location, result Location
 		// the arguments are the last operands, after a closure call's code pointer and context
 		first := len(v.Args) - len(v.CallArgs())
 		copy(operands[first:], f.locationsAsCaller(v).params)
-		if v.Op.info().closureCall {
-			operands[1] = NewReg(f.Target.ClosureContext)
+		if first > 0 {
+			// first > 0 means either (code, env) or just (env) comes before parameters
+			operands[first-1] = NewReg(f.Target.ClosureContext)
 		}
 	}
 
