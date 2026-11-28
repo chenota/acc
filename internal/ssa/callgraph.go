@@ -9,6 +9,7 @@ func calleeFirst(funcs []*Func) [][]*Func {
 		inGraph: make(map[*Func]bool, len(funcs)),
 		index:   make(map[*Func]int, len(funcs)),
 		lowlink: make(map[*Func]int, len(funcs)),
+		onStack: make(map[*Func]bool, len(funcs)),
 	}
 	for _, f := range funcs {
 		t.inGraph[f] = true
@@ -39,6 +40,7 @@ type tarjan struct {
 	index   map[*Func]int // order the walk first reached each function in
 	lowlink map[*Func]int // lowest index reachable from each function while it's on the stack
 	stack   []*Func       // functions reached whose group isn't known yet
+	onStack map[*Func]bool
 	next    int
 	groups  [][]*Func
 }
@@ -48,6 +50,7 @@ func (t *tarjan) visit(f *Func) {
 	t.lowlink[f] = t.next
 	t.next++
 	t.stack = append(t.stack, f)
+	t.onStack[f] = true
 
 	for _, callee := range staticCallees(f) {
 		// avoid tracking external functions
@@ -57,7 +60,7 @@ func (t *tarjan) visit(f *Func) {
 		if _, visited := t.index[callee]; !visited {
 			t.visit(callee)
 			t.lowlink[f] = min(t.lowlink[f], t.lowlink[callee])
-		} else if slices.Contains(t.stack, callee) {
+		} else if t.onStack[callee] {
 			t.lowlink[f] = min(t.lowlink[f], t.index[callee])
 		}
 	}
@@ -69,5 +72,8 @@ func (t *tarjan) visit(f *Func) {
 	i := slices.Index(t.stack, f)
 	group := slices.Clone(t.stack[i:])
 	t.stack = t.stack[:i]
+	for _, g := range group {
+		delete(t.onStack, g)
+	}
 	t.groups = append(t.groups, group)
 }
