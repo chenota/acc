@@ -23,10 +23,6 @@ func calleeFirst(funcs []*Func) [][]*Func {
 	return t.groups
 }
 
-func recursive(group []*Func) bool {
-	return len(group) > 1 || slices.Contains(staticCallees(group[0]), group[0])
-}
-
 // staticCallees lists each function f calls directly, in the order f first calls it
 func staticCallees(f *Func) []*Func {
 	var callees []*Func

@@ -89,11 +89,9 @@ func (f *Func) carriedSlots() map[*Slot]bool {
 // TODO: iterate recursive groups to a fixpoint instead so recursive functions don't leak every parameter
 func summarizeEscapes(funcs []*Func) {
 	for _, group := range calleeFirst(funcs) {
-		if recursive(group) {
-			// calls within the group have no finished summary to use yet
-			for _, f := range group {
-				f.escapes = f.conservativeSummary()
-			}
+		// calls back into a recursive group have no finished summary to use yet
+		for _, f := range group {
+			f.escapes = f.conservativeSummary()
 		}
 
 		// summarize the whole group before publishing any of it, so every call into the group sees the same summary
