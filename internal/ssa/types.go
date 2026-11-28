@@ -173,11 +173,8 @@ type Func struct {
 	// how many blocks at the end of Blocks are laid out past the epilogue
 	pastEpilogue int
 
-	// memoized parameter escape summary
+	// escape summary, one entry per operand a static call hands f; filled in by summarizeEscapes
 	escapes []paramSummary
-	// set while f's summary is being computed
-	// TODO: I hate this here has to be a better way
-	escapeInProgress bool
 }
 
 func newFunc(name string, sig *types.Type) *Func {

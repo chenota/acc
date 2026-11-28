@@ -53,10 +53,7 @@ func BuildAndAllocate(program []*ir.Node, opts ...Option) ([]*Func, error) {
 		}
 	}
 
-	for _, f := range m.Funcs {
-		// call escape summary to memoize it
-		f.escapeSummary()
-	}
+	summarizeEscapes(m.Funcs)
 
 	// every function in the pool is summarized, so each one can be heapified and optimized
 	for _, f := range m.Funcs {

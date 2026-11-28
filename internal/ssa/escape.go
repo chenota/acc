@@ -85,21 +85,38 @@ func (f *Func) carriedSlots() map[*Slot]bool {
 	return carried
 }
 
+// summarizeEscapes fills in the escape summary of every function in funcs
+// TODO: iterate recursive groups to a fixpoint instead so recursive functions don't leak every parameter
+func summarizeEscapes(funcs []*Func) {
+	for _, group := range calleeFirst(funcs) {
+		if recursive(group) {
+			// calls within the group have no finished summary to use yet
+			for _, f := range group {
+				f.escapes = f.conservativeSummary()
+			}
+		}
+
+		// summarize the whole group before publishing any of it, so every call into the group sees the same summary
+		summaries := make([][]paramSummary, len(group))
+		for i, f := range group {
+			summaries[i] = f.computeEscapeSummary()
+		}
+		for i, f := range group {
+			f.escapes = summaries[i]
+		}
+	}
+}
+
+// escapeSummary describes how each operand a static call hands f reaches the heap or f's results
 func (f *Func) escapeSummary() []paramSummary {
-	if f.escapes != nil {
-		// already calculated, return memoized summary
-		return f.escapes
+	if f.escapes == nil {
+		panic("escape summary of " + f.Name() + " read before summarizeEscapes reached it")
 	}
+	return f.escapes
+}
 
-	if f.escapeInProgress {
-		// rescursive shenanigans going on, assume that everything leaks
-		// TODO: solve the cycle instead so recursive functions don't leak every parameter
-		return f.conservativeSummary()
-	}
-
-	f.escapeInProgress = true
-	defer func() { f.escapeInProgress = false }()
-
+// computeEscapeSummary works out f's escape summary from its body and the summaries of the functions it calls
+func (f *Func) computeEscapeSummary() []paramSummary {
 	// figure out heap escapes
 	heapSinks := f.heapSeeds()
 	for _, s := range f.slotEscapes() {
@@ -119,22 +136,22 @@ func (f *Func) escapeSummary() []paramSummary {
 	}
 
 	incoming := f.incomingValues()
-	f.escapes = make([]paramSummary, len(incoming))
+	summary := make([]paramSummary, len(incoming))
 
 	for i, in := range incoming {
 		if d, ok := heapResults[valueNode(in)]; ok {
-			f.escapes[i].heap = new(d)
+			summary[i].heap = new(d)
 		}
 		for j := range len(f.Results) {
 			if d, ok := resultResults[j][valueNode(in)]; ok {
-				f.escapes[i].results = append(f.escapes[i].results, new(d))
+				summary[i].results = append(summary[i].results, new(d))
 			} else {
-				f.escapes[i].results = append(f.escapes[i].results, nil)
+				summary[i].results = append(summary[i].results, nil)
 			}
 		}
 	}
 
-	return f.escapes
+	return summary
 }
 
 // incomingValues are the values f receives from a static call in operand order
