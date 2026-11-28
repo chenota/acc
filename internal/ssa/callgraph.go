@@ -1,6 +1,9 @@
 package ssa
 
-import "slices"
+import (
+	"math"
+	"slices"
+)
 
 // calleeFirst groups funcs into sets of mutually recursive functions, ordered so every group comes after the groups it calls into.
 // Based on Tarjan, "Depth-First Search and Linear Graph Algorithms".
@@ -9,7 +12,6 @@ func calleeFirst(funcs []*Func) [][]*Func {
 		inGraph: make(map[*Func]bool, len(funcs)),
 		index:   make(map[*Func]int, len(funcs)),
 		lowlink: make(map[*Func]int, len(funcs)),
-		onStack: make(map[*Func]bool, len(funcs)),
 	}
 	for _, f := range funcs {
 		t.inGraph[f] = true
@@ -37,21 +39,20 @@ func staticCallees(f *Func) []*Func {
 
 type tarjan struct {
 	inGraph map[*Func]bool
-	index   map[*Func]int // order the walk first reached each function in
-	lowlink map[*Func]int // lowest index reachable from each function while it's on the stack
-	stack   []*Func       // functions reached whose group isn't known yet
-	onStack map[*Func]bool
+	index   map[*Func]int
+	lowlink map[*Func]int
+	stack   []*Func
 	next    int
 	groups  [][]*Func
 }
 
 func (t *tarjan) visit(f *Func) {
-	t.index[f] = t.next
-	t.lowlink[f] = t.next
+	// newly visited node: handle index and push to stack
+	t.index[f], t.lowlink[f] = t.next, t.next
 	t.next++
 	t.stack = append(t.stack, f)
-	t.onStack[f] = true
 
+	// known callees are edges away from f to other funcs
 	for _, callee := range staticCallees(f) {
 		// avoid tracking external functions
 		if !t.inGraph[callee] {
@@ -59,13 +60,11 @@ func (t *tarjan) visit(f *Func) {
 		}
 		if _, visited := t.index[callee]; !visited {
 			t.visit(callee)
-			t.lowlink[f] = min(t.lowlink[f], t.lowlink[callee])
-		} else if t.onStack[callee] {
-			t.lowlink[f] = min(t.lowlink[f], t.index[callee])
 		}
+		t.lowlink[f] = min(t.lowlink[f], t.lowlink[callee])
 	}
 
-	// f is the first of its group the walk reached, so the group is everything above it on the stack
+	// a node is the root of a group if its lowlink == index, only pop a group when we've exhausted one of those nodes
 	if t.lowlink[f] != t.index[f] {
 		return
 	}
@@ -73,7 +72,8 @@ func (t *tarjan) visit(f *Func) {
 	group := slices.Clone(t.stack[i:])
 	t.stack = t.stack[:i]
 	for _, g := range group {
-		delete(t.onStack, g)
+		// once off the stack, update the func's lowlink so it's never taken again by the min operation
+		t.lowlink[g] = math.MaxInt
 	}
 	t.groups = append(t.groups, group)
 }
