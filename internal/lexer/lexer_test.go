@@ -112,3 +112,31 @@ func TestLexer_Pos(t *testing.T) {
 		assert.Equal(t, "burger", token.Pos.File)
 	})
 }
+
+func TestLexer_AndKeyword(t *testing.T) {
+	tests := []struct {
+		test string
+		want TokenKind
+	}{
+		{"and", KAndKw},
+		{"android", KIdentifier},
+		{"band", KIdentifier},
+		{"and_1", KIdentifier},
+		{"&&", KAnd},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.test, func(t *testing.T) {
+			tokens, err := Tokenize(strings.NewReader(tt.test))
+			require.NoError(t, err)
+
+			token, ok := tokens.Peek()
+			require.True(t, ok)
+			assert.Equal(t, tt.want, token.Kind)
+			assert.Equal(t, tt.test, token.Text)
+
+			tokens.Advance()
+			assert.True(t, tokens.Empty())
+		})
+	}
+}

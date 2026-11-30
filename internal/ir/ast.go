@@ -53,6 +53,7 @@ const (
 	OpLessEqual
 	OpGreater
 	OpGreaterEqual
+	OpRecGroup
 )
 
 type Signature struct {

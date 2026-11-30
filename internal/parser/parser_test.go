@@ -1319,6 +1319,88 @@ func TestParser_LetRec(t *testing.T) {
 	assert.True(t, rec.Attribute(ir.ARecursive))
 }
 
+func TestParser_LetRec_NotGrouped(t *testing.T) {
+	tokens := requireTokenize(t, `fun f () { let rec g = fun () -> int { return 0; }; }`)
+
+	funcs, err := ParseProgram(tokens)
+	require.NoError(t, err)
+
+	require.Len(t, funcs, 1)
+	require.Len(t, funcs[0].Body().List, 1)
+
+	// a lone let rec stays a plain declaration
+	assert.Equal(t, ir.OpDeclaration, funcs[0].Body().List[0].Op)
+}
+
+func TestParser_LetRecAnd(t *testing.T) {
+	tokens := requireTokenize(t, `fun f () {
+	let rec even fun(int) -> bool = fun (n int) -> bool { return odd(n - 1); }
+	and odd = fun (n int) -> bool { return even(n - 1); }
+	and third = fun () {};
+	even(4);
+}`)
+
+	funcs, err := ParseProgram(tokens)
+	require.NoError(t, err)
+
+	require.Len(t, funcs, 1)
+	fun := funcs[0]
+
+	require.Len(t, fun.Body().List, 2)
+	group := fun.Body().List[0]
+	assert.Equal(t, ir.OpRecGroup, group.Op)
+	assert.Equal(t, 2, group.Pos.Line)
+	assert.Equal(t, 2, group.Pos.Col)
+
+	require.Len(t, group.List, 3)
+	wantNames := []string{"even", "odd", "third"}
+	wantLines := []int{2, 3, 4}
+	for i, decl := range group.List {
+		assert.Equal(t, ir.OpDeclaration, decl.Op)
+		assert.True(t, decl.Attribute(ir.ARecursive))
+		assert.Same(t, group, decl.Parent)
+		assert.Equal(t, wantLines[i], decl.Pos.Line)
+
+		require.Len(t, decl.List, 3)
+		assert.Equal(t, wantNames[i], decl.List[0].Ident())
+		assert.Equal(t, ir.OpFunction, decl.List[2].Op)
+		assert.Same(t, decl, decl.List[2].Parent)
+	}
+
+	// only the first binding is annotated
+	require.NotNil(t, group.List[0].List[1])
+	assert.Equal(t, ir.OpType, group.List[0].List[1].Op)
+	assert.Nil(t, group.List[1].List[1])
+	assert.Nil(t, group.List[2].List[1])
+
+	assert.Equal(t, ir.OpCall, fun.Body().List[1].Op)
+}
+
+func TestParser_LetRecAndErr(t *testing.T) {
+	tests := []struct {
+		name string
+		test string
+		msg  string
+	}{
+		{"and without rec", `fun f () { let x = 1 and y = 2; }`, "only allowed after let rec"},
+		{"dangling and", `fun f () { let rec g = fun () {} and; }`, "expected identifier"},
+		{"and missing equal", `fun f () { let rec g = fun () {} and h fun () {}; }`, ""},
+		{"semicolon between bindings", `fun f () { let rec g = fun () {}; and h = fun () {}; }`, ""},
+		{"missing final semicolon", `fun f () { let rec g = fun () {} and h = fun () {} }`, "expected semicolon"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tokens := requireTokenize(t, tt.test)
+			_, err := ParseProgram(tokens)
+			require.Error(t, err)
+			if tt.msg != "" {
+				assert.Contains(t, err.Error(), tt.msg)
+			}
+		})
+	}
+}
+
 func TestParser_Bool(t *testing.T) {
 	tests := []struct {
 		name string

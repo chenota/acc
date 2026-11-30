@@ -3,6 +3,7 @@ package parser
 import (
 	"errors"
 
+	"github.com/chenota/acc/internal/diagnostic"
 	"github.com/chenota/acc/internal/ir"
 	"github.com/chenota/acc/internal/lexer"
 )
@@ -319,12 +320,7 @@ func (p *parser) parseAssignmentOp() (*ir.Node, bool) {
 
 func (p *parser) parseDeclaration() (*ir.Node, bool) {
 	loc := p.t.Mark()
-
-	n := &ir.Node{
-		Op:   ir.OpDeclaration,
-		Pos:  p.t.Pos(),
-		List: make([]*ir.Node, 3),
-	}
+	pos := p.t.Pos()
 
 	if _, ok := p.t.Expect(lexer.KLetKw); !ok {
 		p.markErr("expected let keyword")
@@ -332,12 +328,64 @@ func (p *parser) parseDeclaration() (*ir.Node, bool) {
 		return nil, false
 	}
 
-	// optionally check for the rec keyword
-	if _, ok := p.t.Expect(lexer.KRecKw); ok {
+	_, rec := p.t.Expect(lexer.KRecKw)
+
+	first, ok := p.parseBinding(pos, rec)
+	if !ok {
+		p.t.Restore(loc)
+		return nil, false
+	}
+	bindings := []*ir.Node{first}
+
+	for {
+		tok, ok := p.t.Peek()
+		if !ok || tok.Kind != lexer.KAndKw {
+			break
+		}
+		if !rec {
+			p.markErr("and bindings are only allowed after let rec")
+			p.t.Restore(loc)
+			return nil, false
+		}
+		p.t.Advance()
+
+		b, ok := p.parseBinding(tok.Pos, rec)
+		if !ok {
+			p.t.Restore(loc)
+			return nil, false
+		}
+		bindings = append(bindings, b)
+	}
+
+	if _, ok := p.t.Expect(lexer.KSemicolon); !ok {
+		p.markErr("expected semicolon")
+		p.t.Restore(loc)
+		return nil, false
+	}
+
+	if len(bindings) == 1 {
+		return first, true
+	}
+
+	return &ir.Node{
+		Op:   ir.OpRecGroup,
+		Pos:  pos,
+		List: bindings,
+	}, true
+}
+
+func (p *parser) parseBinding(pos diagnostic.Pos, rec bool) (*ir.Node, bool) {
+	loc := p.t.Mark()
+
+	n := &ir.Node{
+		Op:   ir.OpDeclaration,
+		Pos:  pos,
+		List: make([]*ir.Node, 3),
+	}
+	if rec {
 		n.SetAttribute(ir.ARecursive)
 	}
 
-	// first element of the list is the declared name
 	name, ok := p.parseIdent()
 	if !ok {
 		p.markErr("expected identifier in variable declaration")
@@ -346,11 +394,8 @@ func (p *parser) parseDeclaration() (*ir.Node, bool) {
 	}
 	n.List[0] = name
 
-	// second element is either the declared type or nil if unspecified
 	if varType, ok := p.parseType(); ok {
 		n.List[1] = varType
-	} else {
-		n.List[1] = nil
 	}
 
 	if _, ok := p.t.Expect(lexer.KEqual); !ok {
@@ -365,12 +410,6 @@ func (p *parser) parseDeclaration() (*ir.Node, bool) {
 		return nil, false
 	}
 	n.List[2] = e
-
-	if _, ok = p.t.Expect(lexer.KSemicolon); !ok {
-		p.markErr("expected semicolon")
-		p.t.Restore(loc)
-		return nil, false
-	}
 
 	return n, true
 }
@@ -390,8 +429,6 @@ func (p *parser) parseAssignment() (*ir.Node, bool) {
 		return nil, false
 	}
 
-	// without an equal sign this was never an assignment, so stay quiet and let another
-	// statement form report the error against the same tokens
 	if _, ok := p.t.Expect(lexer.KEqual); !ok {
 		p.t.Restore(loc)
 		return nil, false

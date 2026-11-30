@@ -49,6 +49,7 @@ const (
 	KGreater
 	KGreaterEq
 	KNot
+	KAndKw
 )
 
 type tokenRule struct {
@@ -63,6 +64,7 @@ var rules = []tokenRule{
 	{KLetKw, mustAnchor(`let`)},
 	{KNilKw, mustAnchor(`nil`)},
 	{KRecKw, mustAnchor(`rec`)},
+	{KAndKw, mustAnchor(`and`)},
 	{KIfKw, mustAnchor(`if`)},
 	{KElifKw, mustAnchor(`elif`)},
 	{KElseKw, mustAnchor(`else`)},
