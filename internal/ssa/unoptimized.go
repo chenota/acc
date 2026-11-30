@@ -130,6 +130,8 @@ func (b *builder) genStatement(stmt *ir.Node) error {
 		return b.genReturn(stmt)
 	case ir.OpDeclaration:
 		return b.genDecl(stmt)
+	case ir.OpRecGroup:
+		return b.genRecGroup(stmt)
 	case ir.OpAssignment:
 		return b.genAssign(stmt)
 	case ir.OpPlusEq, ir.OpMinusEq, ir.OpTimesEq, ir.OpDivEq:
@@ -220,19 +222,46 @@ func (b *builder) genResults(n *ir.Node, vals []*Value) error {
 }
 
 func (b *builder) genDecl(n *ir.Node) error {
+	slot, err := b.reserveDecl(n)
+	if err != nil {
+		return err
+	}
+
+	return b.genExprInto(addr{Slot: slot}, n.List[2])
+}
+
+func (b *builder) genRecGroup(n *ir.Node) error {
+	slots := make([]*Slot, len(n.List))
+	for i, decl := range n.List {
+		slot, err := b.reserveDecl(decl)
+		if err != nil {
+			return err
+		}
+		slots[i] = slot
+	}
+
+	for i, decl := range n.List {
+		if err := b.genExprInto(addr{Slot: slots[i]}, decl.List[2]); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func (b *builder) reserveDecl(n *ir.Node) (*Slot, error) {
 	if len(n.List) != 3 {
-		return diagnostic.NewError(n.Pos, "variable declaration missing type or expression")
+		return nil, diagnostic.NewError(n.Pos, "variable declaration missing type or expression")
 	}
 
 	if _, ok := b.vars[n.Sym]; ok {
-		return diagnostic.NewError(n.Pos, "variable already allocated: %s", n.List[0].Ident())
+		return nil, diagnostic.NewError(n.Pos, "variable already allocated: %s", n.List[0].Ident())
 	}
 
-	// reserve a slot for the new variable, visible before the initializer so a let rec closure can capture it
 	slot := b.targetFunc.newSlot(n.Sym, n.Sym.Type)
 	b.vars[n.Sym] = slot
 
-	return b.genExprInto(addr{Slot: slot}, n.List[2])
+	return slot, nil
 }
 
 func (b *builder) genAssign(n *ir.Node) error {
@@ -345,7 +374,7 @@ func closureEnvType(lambda *ir.Node) *types.Type {
 const maxByValueLeaves = 4
 
 func capturedByValue(lambda *ir.Node, sym *ir.Sym) bool {
-	if sym.Observed(ir.SOMutated) || sym == lambda.RecSym() {
+	if sym.Observed(ir.SOMutated) || slices.Contains(lambda.RecSyms(), sym) {
 		return false
 	}
 

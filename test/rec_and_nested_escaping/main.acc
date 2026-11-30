@@ -1,0 +1,21 @@
+fun mk (k int) -> fun (int) -> int {
+    let rec down = fun (n int) -> int {
+        let step = fun () -> int { up(n - 1) };
+        if n == 0 { k } else { step() }
+    }
+    and up = fun (n int) -> int { if n == 0 { k * 2 } else { down(n - 1) } };
+    return down;
+}
+
+fun clobber (a int, b int, c int) -> int {
+    let p = (a, b, c, a, b, c, a, b, c, a, b, c);
+    let q = (p, p);
+    q.0.0 + q.1.11
+}
+
+fun main () -> int {
+    let f = mk(3);
+    let g = mk(5);
+    clobber(7, 8, 9);
+    f(0) * 10 + f(1) * 2 + g(3)
+}

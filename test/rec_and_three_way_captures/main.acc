@@ -1,0 +1,10 @@
+fun main () -> int {
+    let calls = 0;
+    let base = 1;
+    let rec a = fun (n int) -> int { calls += 1; if n == 0 { base } else { b(n - 1) } }
+    and b = fun (n int) -> int { calls += 1; if n == 0 { base + 1 } else { c(n - 1) } }
+    and c = fun (n int) -> int { calls += 1; if n == 0 { base + 2 } else { a(n - 1) } };
+
+    let r = a(0) * 100 + a(4) * 10 + a(8);
+    r + calls
+}

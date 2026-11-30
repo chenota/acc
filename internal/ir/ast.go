@@ -73,9 +73,8 @@ func NewSignature() *Signature {
 type Attribute int
 
 const (
-	ARecursive Attribute = iota
 	// AHasValue marks a block with a trailing return value
-	AHasValue
+	AHasValue Attribute = iota
 )
 
 type Node struct {
@@ -218,12 +217,22 @@ func (n *Node) Captures() []*Sym {
 	return n.Signature.captures
 }
 
-// RecSym is the symbol a let rec binds a lambda to.
-func (n *Node) RecSym() *Sym {
-	if n == nil || n.Parent == nil || n.Parent.Op != OpDeclaration || !n.Parent.Attribute(ARecursive) {
+// RecSyms are the symbols bound by the let rec a lambda belongs to
+func (n *Node) RecSyms() []*Sym {
+	if n == nil || n.Parent == nil || n.Parent.Op != OpDeclaration {
 		return nil
 	}
-	return n.Parent.Sym
+
+	group := n.Parent.Parent
+	if group == nil || group.Op != OpRecGroup {
+		return nil
+	}
+
+	syms := make([]*Sym, len(group.List))
+	for i, decl := range group.List {
+		syms[i] = decl.Sym
+	}
+	return syms
 }
 
 func (n *Node) NextClosureCount() int {

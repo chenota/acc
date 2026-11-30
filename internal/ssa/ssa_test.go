@@ -1836,6 +1836,18 @@ func TestGenSsa_LetRec_SelfCaptureIsBoxed(t *testing.T) {
 		"expected (*fun () -> int,), got %v", env.Type)
 }
 
+func TestGenSsa_LetRecAnd_SiblingCaptureIsBoxed(t *testing.T) {
+	funcs := requireBuildSSA(t, `fun main () -> int { let rec f = fun () -> int { g() } and g = fun () -> int { 1 }; return f(); }`)
+
+	f := requireFunc(t, funcs, "main")
+	env := requireEnvSlot(t, f)
+
+	// g is never written, but f's environment is built before g has a value to copy, so it stays boxed
+	gType := types.Function(nil, types.Int())
+	assert.True(t, types.Equal(types.Tuple([]*types.Type{types.Pointer(gType)}), env.Type),
+		"expected (*fun () -> int,), got %v", env.Type)
+}
+
 // TestGenSsa_Closure_NestedCaptureForwardsWhatItWasHanded covers a middle lambda that never had x on its frame
 func TestGenSsa_Closure_NestedCaptureForwardsWhatItWasHanded(t *testing.T) {
 	tests := []struct {

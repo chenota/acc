@@ -48,6 +48,8 @@ func (a *analyzer) analyzeStmt(scope *ir.Table, n *ir.Node) error {
 		return a.analyzeReturn(scope, n)
 	case ir.OpDeclaration:
 		return a.analyzeDeclaration(scope, n)
+	case ir.OpRecGroup:
+		return a.analyzeRecGroup(scope, n)
 	case ir.OpAssignment:
 		return a.analyzeAssignment(scope, n)
 	case ir.OpPlusEq, ir.OpMinusEq, ir.OpDivEq, ir.OpTimesEq:
@@ -127,9 +129,6 @@ func (a *analyzer) analyzeDeclaration(scope *ir.Table, n *ir.Node) error {
 	if len(n.List) != 3 {
 		return diagnostic.NewError(n.Pos, "variable declaration missing components")
 	}
-	if n.Attribute(ir.ARecursive) {
-		return a.analyzeRecDeclaration(scope, n)
-	}
 
 	typeNode := n.List[1]
 	e := n.List[2]
@@ -161,8 +160,27 @@ func (a *analyzer) analyzeDeclaration(scope *ir.Table, n *ir.Node) error {
 	return err
 }
 
-// analyzeRecDeclaration types a let rec, whose name is in scope within its own right-hand side.
-func (a *analyzer) analyzeRecDeclaration(scope *ir.Table, n *ir.Node) error {
+// analyzeRecGroup types a let rec
+func (a *analyzer) analyzeRecGroup(scope *ir.Table, n *ir.Node) error {
+	for _, decl := range n.List {
+		if err := a.registerRecBinding(scope, decl); err != nil {
+			return err
+		}
+	}
+
+	for _, decl := range n.List {
+		if err := a.analyzeFunctionBody(scope, decl.List[2]); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func (a *analyzer) registerRecBinding(scope *ir.Table, n *ir.Node) error {
+	if len(n.List) != 3 {
+		return diagnostic.NewError(n.Pos, "variable declaration missing components")
+	}
 	typeNode := n.List[1]
 	e := n.List[2]
 
@@ -182,10 +200,10 @@ func (a *analyzer) analyzeRecDeclaration(scope *ir.Table, n *ir.Node) error {
 	if err != nil {
 		return err
 	}
-	// a self-reference is fixed at declaration, so the binding can never change
+	// a recursive reference is fixed at declaration, so the binding can never change
 	sym.SetAttribute(ir.SAConst)
 
-	return a.analyzeFunctionBody(scope, e)
+	return nil
 }
 
 func (a *analyzer) registerDeclaration(scope *ir.Table, n *ir.Node, t *types.Type) (*ir.Sym, error) {

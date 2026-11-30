@@ -589,7 +589,7 @@ func TestAnalyze_Capture(t *testing.T) {
 	assert.Empty(t, captureNames(main))
 
 	// an ordinary let binds the lambda's value, not the lambda itself
-	assert.Nil(t, lambda.RecSym())
+	assert.Nil(t, lambda.RecSyms())
 }
 
 func TestAnalyze_Capture_LambdaParam(t *testing.T) {
@@ -844,7 +844,9 @@ func TestAnalyze_LetRec(t *testing.T) {
 
 	// the binding takes the lambda's type and is fixed as a constant
 	require.Len(t, main.Body().List, 2)
-	decl := main.Body().List[0]
+	group := main.Body().List[0]
+	require.Len(t, group.List, 1)
+	decl := group.List[0]
 	require.NotNil(t, decl.Sym)
 	assert.True(t, decl.Sym.Attribute(ir.SAConst))
 	assert.True(t, types.Equal(types.Function([]*types.Type{types.Int()}, types.Int()), decl.Sym.Type))
@@ -854,14 +856,14 @@ func TestAnalyze_LetRec(t *testing.T) {
 	assert.Empty(t, captureNames(main))
 
 	// the lambda knows which binding names it
-	assert.Same(t, decl.Sym, lambda.RecSym())
+	assert.Equal(t, []*ir.Sym{decl.Sym}, lambda.RecSyms())
 }
 
 func TestAnalyze_LetRec_Annotated(t *testing.T) {
 	funcs := mustAnalyze(t, `fun main () -> int { let rec g fun (int) -> int = fun (n int) -> int { return g(n); }; return g(1); }`)
 
 	require.Len(t, funcs, 2)
-	decl := funcs[0].Body().List[0]
+	decl := funcs[0].Body().List[0].List[0]
 	require.NotNil(t, decl.Sym)
 	assert.True(t, types.Equal(types.Function([]*types.Type{types.Int()}, types.Int()), decl.Sym.Type))
 }
@@ -930,6 +932,78 @@ func TestAnalyze_LetRec_CopyIsMutable(t *testing.T) {
 	mustAnalyze(t, `fun main () -> int { let rec g = fun () -> int { return g(); }; let h = g; h = fun () -> int { return 0; }; return h(); }`)
 }
 
+func TestAnalyze_LetRecAnd(t *testing.T) {
+	funcs := mustAnalyze(t, `fun main () -> int {
+	let rec even = fun (n int) -> bool { if n == 0 { true } else { odd(n - 1) } }
+	and odd = fun (n int) -> bool { if n == 0 { false } else { even(n - 1) } };
+	if even(4) { 1 } else { 0 }
+}`)
+
+	require.Len(t, funcs, 3)
+	main := funcs[0]
+	even := funcByLabel(t, funcs, "main.func0")
+	odd := funcByLabel(t, funcs, "main.func1")
+
+	group := main.Body().List[0]
+	require.Len(t, group.List, 2)
+	evenSym := group.List[0].Sym
+	oddSym := group.List[1].Sym
+	require.NotNil(t, evenSym)
+	require.NotNil(t, oddSym)
+
+	boolPred := types.Function([]*types.Type{types.Int()}, types.Bool())
+	for _, sym := range []*ir.Sym{evenSym, oddSym} {
+		assert.True(t, sym.Attribute(ir.SAConst))
+		assert.True(t, types.Equal(boolPred, sym.Type))
+	}
+
+	// each lambda names the other, and both live in main
+	assert.Equal(t, []string{"odd"}, captureNames(even))
+	assert.Equal(t, []string{"even"}, captureNames(odd))
+	assert.Empty(t, captureNames(main))
+
+	// both lambdas know the whole group
+	assert.Equal(t, []*ir.Sym{evenSym, oddSym}, even.RecSyms())
+	assert.Equal(t, []*ir.Sym{evenSym, oddSym}, odd.RecSyms())
+}
+
+func TestAnalyze_LetRecAnd_ForwardCallIsTyped(t *testing.T) {
+	// f's body is analyzed before g's, but g's type is already known from its signature
+	funcs := mustAnalyze(t, `fun main () -> int {
+	let rec f = fun () -> int { g(1) + 1 }
+	and g = fun (n int) -> int { n };
+	f()
+}`)
+
+	f := funcByLabel(t, funcs, "main.func0")
+	call := f.Body().Value().List[0]
+	require.Equal(t, ir.OpCall, call.Op)
+	assert.True(t, types.Equal(types.Int(), call.Type))
+}
+
+func TestAnalyze_LetRecAnd_Err(t *testing.T) {
+	tests := []struct {
+		name string
+		test string
+	}{
+		{"non-function literal", `fun main () -> int { let rec f = fun () -> int { x } and x = 1; return 0; }`},
+		{"re-declared within group", `fun main () -> int { let rec f = fun () {} and f = fun () {}; return 0; }`},
+		{"re-declared from scope", `fun main () -> int { let g = 1; let rec f = fun () {} and g = fun () {}; return 0; }`},
+		{"mismatched annotation", `fun main () -> int { let rec f = fun () {} and g fun () -> int = fun () {}; return 0; }`},
+		{"wrong arguments to sibling", `fun main () -> int { let rec f = fun () -> int { g() } and g = fun (n int) -> int { n }; return 0; }`},
+		{"assigning a sibling", `fun main () -> int { let rec f = fun () { g = fun () {}; } and g = fun () {}; return 0; }`},
+		{"referencing a sibling", `fun main () -> int { let rec f = fun () { let p = &g; } and g = fun () {}; return 0; }`},
+		{"used before the group", `fun main () -> int { let h = g; let rec f = fun () {} and g = fun () {}; return 0; }`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := analyzeSrc(t, tt.test)
+			assert.Error(t, err)
+		})
+	}
+}
+
 func TestAnalyze_Mutated(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -957,6 +1031,9 @@ func TestAnalyze_Mutated(t *testing.T) {
 			require.NotEmpty(t, funcs)
 			require.NotEmpty(t, funcs[0].Body().List)
 			decl := funcs[0].Body().List[0]
+			if decl.Op == ir.OpRecGroup {
+				decl = decl.List[0]
+			}
 			require.NotNil(t, decl.Sym)
 			assert.Equal(t, tt.mutated, decl.Sym.Observed(ir.SOMutated))
 		})

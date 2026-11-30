@@ -1313,23 +1313,16 @@ func TestParser_LetRec(t *testing.T) {
 	require.Len(t, funcs, 1)
 	fun := funcs[0]
 
+	// a lone let rec is a group of one
 	require.Len(t, fun.Body().List, 2)
-	rec := fun.Body().List[0]
+	group := fun.Body().List[0]
+	assert.Equal(t, ir.OpRecGroup, group.Op)
 
-	assert.True(t, rec.Attribute(ir.ARecursive))
-}
-
-func TestParser_LetRec_NotGrouped(t *testing.T) {
-	tokens := requireTokenize(t, `fun f () { let rec g = fun () -> int { return 0; }; }`)
-
-	funcs, err := ParseProgram(tokens)
-	require.NoError(t, err)
-
-	require.Len(t, funcs, 1)
-	require.Len(t, funcs[0].Body().List, 1)
-
-	// a lone let rec stays a plain declaration
-	assert.Equal(t, ir.OpDeclaration, funcs[0].Body().List[0].Op)
+	require.Len(t, group.List, 1)
+	decl := group.List[0]
+	assert.Equal(t, ir.OpDeclaration, decl.Op)
+	assert.Equal(t, "g", decl.List[0].Ident())
+	assert.Same(t, group, decl.Parent)
 }
 
 func TestParser_LetRecAnd(t *testing.T) {
@@ -1357,7 +1350,6 @@ func TestParser_LetRecAnd(t *testing.T) {
 	wantLines := []int{2, 3, 4}
 	for i, decl := range group.List {
 		assert.Equal(t, ir.OpDeclaration, decl.Op)
-		assert.True(t, decl.Attribute(ir.ARecursive))
 		assert.Same(t, group, decl.Parent)
 		assert.Equal(t, wantLines[i], decl.Pos.Line)
 

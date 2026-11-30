@@ -330,7 +330,7 @@ func (p *parser) parseDeclaration() (*ir.Node, bool) {
 
 	_, rec := p.t.Expect(lexer.KRecKw)
 
-	first, ok := p.parseBinding(pos, rec)
+	first, ok := p.parseBinding(pos)
 	if !ok {
 		p.t.Restore(loc)
 		return nil, false
@@ -349,7 +349,7 @@ func (p *parser) parseDeclaration() (*ir.Node, bool) {
 		}
 		p.t.Advance()
 
-		b, ok := p.parseBinding(tok.Pos, rec)
+		b, ok := p.parseBinding(tok.Pos)
 		if !ok {
 			p.t.Restore(loc)
 			return nil, false
@@ -363,7 +363,7 @@ func (p *parser) parseDeclaration() (*ir.Node, bool) {
 		return nil, false
 	}
 
-	if len(bindings) == 1 {
+	if !rec {
 		return first, true
 	}
 
@@ -374,16 +374,13 @@ func (p *parser) parseDeclaration() (*ir.Node, bool) {
 	}, true
 }
 
-func (p *parser) parseBinding(pos diagnostic.Pos, rec bool) (*ir.Node, bool) {
+func (p *parser) parseBinding(pos diagnostic.Pos) (*ir.Node, bool) {
 	loc := p.t.Mark()
 
 	n := &ir.Node{
 		Op:   ir.OpDeclaration,
 		Pos:  pos,
 		List: make([]*ir.Node, 3),
-	}
-	if rec {
-		n.SetAttribute(ir.ARecursive)
 	}
 
 	name, ok := p.parseIdent()

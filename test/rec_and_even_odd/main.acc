@@ -1,0 +1,12 @@
+fun main () -> int {
+    let rec even = fun (n int) -> bool {
+        if n == 0 { true } else { odd(n - 1) }
+    }
+    and odd = fun (n int) -> bool {
+        if n == 0 { false } else { even(n - 1) }
+    };
+
+    let a = if even(10) { 1 } else { 0 };
+    let b = if odd(7) { 1 } else { 0 };
+    a * 10 + b
+}
