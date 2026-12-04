@@ -26,6 +26,7 @@ const (
 	KUint16
 	KUint32
 	KUint64
+	KInt32
 )
 
 // code pointer, environment pointer
@@ -88,7 +89,7 @@ func (t *Type) IsConcreteNumeric() bool {
 	}
 
 	switch t.kind {
-	case KInt, KInt8, KInt16, KInt64, KUint8, KUint16, KUint32, KUint64:
+	case KInt, KInt8, KInt16, KInt32, KInt64, KUint8, KUint16, KUint32, KUint64:
 		return true
 	default:
 		return false
@@ -122,6 +123,8 @@ func (t *Type) String() string {
 		return "int8"
 	case KInt16:
 		return "int16"
+	case KInt32:
+		return "int32"
 	case KInt64:
 		return "int64"
 	case KUint8:
@@ -284,6 +287,10 @@ func Int16() *Type {
 	return &Type{kind: KInt16}
 }
 
+func Int32() *Type {
+	return &Type{kind: KInt32}
+}
+
 func Int64() *Type {
 	return &Type{kind: KInt64}
 }
@@ -359,7 +366,7 @@ func (t *Type) Size() int {
 		return 1
 	case KInt16, KUint16:
 		return 2
-	case KInt, KUint32:
+	case KInt, KInt32, KUint32:
 		return 4
 	case KInt64, KUint64:
 		return 8
@@ -383,7 +390,7 @@ func (t *Type) Align() int {
 		return 1
 	case KInt16, KUint16:
 		return 2
-	case KInt, KUint32:
+	case KInt, KInt32, KUint32:
 		return 4
 	case KInt64, KUint64:
 		return 8

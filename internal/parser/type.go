@@ -44,7 +44,7 @@ func (p *parser) typ() (*types.Type, error) {
 	case lexer.KLParen:
 		p.t.Advance()
 		return p.parenType()
-	case lexer.KIntKw, lexer.KInt32Kw:
+	case lexer.KIntKw:
 		p.t.Advance()
 		return types.Int(), nil
 	case lexer.KInt8Kw:
@@ -53,6 +53,9 @@ func (p *parser) typ() (*types.Type, error) {
 	case lexer.KInt16Kw:
 		p.t.Advance()
 		return types.Int16(), nil
+	case lexer.KInt32Kw:
+		p.t.Advance()
+		return types.Int32(), nil
 	case lexer.KInt64Kw:
 		p.t.Advance()
 		return types.Int64(), nil

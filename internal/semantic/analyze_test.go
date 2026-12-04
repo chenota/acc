@@ -1723,6 +1723,7 @@ func TestAnalyze_IntegerWidths_Err(t *testing.T) {
 		{"main returns bool", `fun main () -> bool { return true; }`},
 		{"mixed signedness", `fun main () -> int { let a int8 = 1; let b uint8 = 2; let c = a + b; return 0; }`},
 		{"mixed widths", `fun main () -> int { let a int8 = 1; let b uint16 = 2; let c = a * b; return 0; }`},
+		{"int and int32", `fun main () -> int { let a int = 1; let b int32 = 2; let c = a + b; return 0; }`},
 		{"int and int64", `fun main () -> int { let a int = 1; let b int64 = 2; let c = a - b; return 0; }`},
 		{"mixed compound assignment", `fun main () -> int { let a uint32 = 1; let b uint64 = 2; a += b; return 0; }`},
 		{"mixed comparison", `fun main () -> int { let a int16 = 1; let b uint16 = 2; let c = a < b; return 0; }`},
