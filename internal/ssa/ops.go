@@ -47,7 +47,7 @@ const (
 	OpX64IMUL
 	OpX64IDIV // signed divide of Args[0] by Args[1]
 	OpX64NEG
-	OpX64XORconst // xor of Args[0] with the int32 in Value
+	OpX64XORconst // xor of Args[0] with the int64 in Value
 	OpX64CMP      // compares Args[0] with Args[1], leaving the outcome in the flags
 	OpX64SETcc    // true when the flags in Args[0] satisfy the Cond in Value
 	OpX64TEST     // ands Args[0] with itself, leaving whether it's zero in the flags
@@ -68,7 +68,7 @@ const (
 	OpARM64MUL
 	OpARM64SDIV // signed divide of Args[0] by Args[1]
 	OpARM64NEG
-	OpARM64EORconst // xor of Args[0] with the int32 in Value
+	OpARM64EORconst // xor of Args[0] with the int64 in Value
 	OpARM64CMP      // compares Args[0] with Args[1], leaving the outcome in the flags
 	OpARM64CSET     // true when the flags in Args[0] satisfy the Cond in Value
 	OpARM64MOVconst // the constant in Value

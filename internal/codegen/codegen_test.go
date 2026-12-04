@@ -40,7 +40,7 @@ func TestCodegen_Labels_MachO(t *testing.T) {
 func TestCodegen_ImmediateValue(t *testing.T) {
 	asm := requireGeneratesAssembly(t, `fun main () -> int { return 0; }`)
 
-	assert.Contains(t, instructions(asm), "movl $0, %eax")
+	assert.Contains(t, instructions(asm), "movq $0, %rax")
 }
 
 func TestGenerateAssembly_Directives(t *testing.T) {
@@ -55,9 +55,9 @@ func TestCodegen_Call_ArgsInRegisters(t *testing.T) {
 		fun main () -> int { return target(1, 2, 3); }
 	`)
 
-	assertContainsSeq(t, asm, "movl $1, %edi", "call target")
-	assertContainsSeq(t, asm, "movl $2, %esi", "call target")
-	assertContainsSeq(t, asm, "movl $3, %edx", "call target")
+	assertContainsSeq(t, asm, "movq $1, %rdi", "call target")
+	assertContainsSeq(t, asm, "movq $2, %rsi", "call target")
+	assertContainsSeq(t, asm, "movq $3, %rdx", "call target")
 }
 
 func TestCodegen_RedundantMoves(t *testing.T) {
@@ -76,7 +76,7 @@ func TestCodegen_Divide_TrapIsLaidOutAfterTheDivide(t *testing.T) {
 	`)
 
 	stop := requireOnly(t, asm, "ud2")
-	div := requireOnly(t, asm, "idivl")
+	div := requireOnly(t, asm, "idivq")
 
 	// a nonzero divisor runs straight on into the divide, and only a zero one jumps away to stop the program
 	assertContainsSeq(t, asm, div, stop)
@@ -89,8 +89,8 @@ func TestCodegen_Divide_TrapIsLaidOutPastTheEpilogue(t *testing.T) {
 	`)
 
 	stop := requireOnly(t, asm, "ud2")
-	div := requireOnly(t, asm, "idivl")
-	mul := requireOnly(t, asm, "imull")
+	div := requireOnly(t, asm, "idivq")
+	mul := requireOnly(t, asm, "imulq")
 
 	// both arms run on into the epilogue, and the trap waits past its ret where nothing falls into it
 	assertContainsSeq(t, asm, div, mul, "ret", stop)
@@ -128,7 +128,7 @@ func TestCodegen_AddressedLocal_LivesInFrameSlot(t *testing.T) {
 	asm := requireGeneratesAssembly(t, `fun main () -> int { let a = 10; let b = &a; return *b; }`)
 
 	// taking a's address keeps it in memory, so the initializer is written to its slot
-	assertContainsMatch(t, asm, `^movl \S+, -4\(%rbp\)$`)
+	assertContainsMatch(t, asm, `^movq \S+, -8\(%rbp\)$`)
 
 	// and the prologue reserves room for the slot
 	assertContainsMatch(t, asm, `^subq \$\d+, %rsp$`)
@@ -141,7 +141,7 @@ func TestCodegen_Deref_LoadsThroughAddressRegister(t *testing.T) {
 	require.Len(t, lea, 2)
 
 	// the deref reads the memory the address register points at, not the register itself
-	assertContainsMatch(t, asm, `^movl 0\(`+regexp.QuoteMeta(lea[1])+`\), \S+$`)
+	assertContainsMatch(t, asm, `^movq 0\(`+regexp.QuoteMeta(lea[1])+`\), \S+$`)
 }
 
 func TestCodegen_DerefAssignment_StoresThroughAddressRegister(t *testing.T) {
@@ -150,7 +150,7 @@ func TestCodegen_DerefAssignment_StoresThroughAddressRegister(t *testing.T) {
 	lea := operands(requireOnly(t, asm, "leaq"))
 	require.Len(t, lea, 2)
 
-	assertContainsMatch(t, asm, `^movl \S+, 0\(`+regexp.QuoteMeta(lea[1])+`\)$`)
+	assertContainsMatch(t, asm, `^movq \S+, 0\(`+regexp.QuoteMeta(lea[1])+`\)$`)
 }
 
 func TestCodegen_DerefAssignOp_FormsAddressOnce(t *testing.T) {
@@ -160,8 +160,8 @@ func TestCodegen_DerefAssignOp_FormsAddressOnce(t *testing.T) {
 	lea := operands(requireOnly(t, asm, "leaq"))
 	require.Len(t, lea, 2)
 
-	assertContainsMatch(t, asm, `^movl 0\(`+regexp.QuoteMeta(lea[1])+`\), \S+$`)
-	assertContainsMatch(t, asm, `^movl \S+, 0\(`+regexp.QuoteMeta(lea[1])+`\)$`)
+	assertContainsMatch(t, asm, `^movq 0\(`+regexp.QuoteMeta(lea[1])+`\), \S+$`)
+	assertContainsMatch(t, asm, `^movq \S+, 0\(`+regexp.QuoteMeta(lea[1])+`\)$`)
 }
 
 func TestCodegen_EscapingLocal_CallsRuntimeAllocator(t *testing.T) {
@@ -188,12 +188,12 @@ func TestCodegen_Comparison_ComparesAtOperandWidth(t *testing.T) {
 		cmpOp string
 		setOp string
 	}{
-		{name: "int", src: `fun f (a int, b int) -> bool { return a < b; }`, cmpOp: "cmpl", setOp: "setl"},
+		{name: "int", src: `fun f (a int, b int) -> bool { return a < b; }`, cmpOp: "cmpq", setOp: "setl"},
 		{name: "pointer", src: `fun f (p *int) -> bool { return p == nil; }`, cmpOp: "cmpq", setOp: "sete"},
 		{name: "bool", src: `fun f (a bool, b bool) -> bool { return a != b; }`, cmpOp: "cmpb", setOp: "setne"},
-		{name: "less equal", src: `fun f (a int, b int) -> bool { return a <= b; }`, cmpOp: "cmpl", setOp: "setle"},
-		{name: "greater", src: `fun f (a int, b int) -> bool { return a > b; }`, cmpOp: "cmpl", setOp: "setg"},
-		{name: "greater equal", src: `fun f (a int, b int) -> bool { return a >= b; }`, cmpOp: "cmpl", setOp: "setge"},
+		{name: "less equal", src: `fun f (a int, b int) -> bool { return a <= b; }`, cmpOp: "cmpq", setOp: "setle"},
+		{name: "greater", src: `fun f (a int, b int) -> bool { return a > b; }`, cmpOp: "cmpq", setOp: "setg"},
+		{name: "greater equal", src: `fun f (a int, b int) -> bool { return a >= b; }`, cmpOp: "cmpq", setOp: "setge"},
 	}
 
 	for _, tt := range tests {
@@ -220,7 +220,7 @@ func TestCodegen_Comparison_LeftOperandIsDest(t *testing.T) {
 
 	// AT&T cmp computes dest - src, so setl reads a < b only when a is the destination; with nothing else live, each
 	// parameter is compared right where it arrived (a in edi, b in esi)
-	assert.Contains(t, instructions(asm), "cmpl %esi, %edi")
+	assert.Contains(t, instructions(asm), "cmpq %rsi, %rdi")
 }
 
 func TestCodegen_BoolLiteral_MovesByteImmediate(t *testing.T) {
@@ -309,7 +309,7 @@ func TestCodegen_Conditional_ComparisonJumpsOnFlags(t *testing.T) {
 
 			// the jump reads the compare's flags straight away, rather than a bool set out of them
 			insts := instructions(asm)
-			i := slices.Index(insts, requireOnly(t, asm, "cmpl"))
+			i := slices.Index(insts, requireOnly(t, asm, "cmpq"))
 			require.Less(t, i+1, len(insts))
 			assert.Equal(t, tt.jump, mnemonic(insts[i+1]))
 		})
@@ -373,20 +373,20 @@ func TestCodegen_ARM64_Labels(t *testing.T) {
 func TestCodegen_ARM64_ResultInX0(t *testing.T) {
 	asm := requireGeneratesARM64(t, `fun main () -> int { return 42; }`)
 
-	assert.Contains(t, instructions(asm), "movz w0, #42")
+	assert.Contains(t, instructions(asm), "movz x0, #42")
 }
 
 func TestCodegen_ARM64_WideConstant_BuiltInPieces(t *testing.T) {
 	// 70000 is 0x11170, too wide for one 16-bit immediate
 	asm := requireGeneratesARM64(t, `fun main () -> int { return 70000; }`)
 
-	assertContainsSeq(t, asm, "movz w0, #4464", "movk w0, #1, lsl #16")
+	assertContainsSeq(t, asm, "movz x0, #4464", "movk x0, #1, lsl #16")
 }
 
 func TestCodegen_ARM64_NegativeConstant_BuiltFromOnes(t *testing.T) {
 	asm := requireGeneratesARM64(t, `fun main () -> int { return -1; }`)
 
-	assert.Contains(t, instructions(asm), "movn w0, #0")
+	assert.Contains(t, instructions(asm), "movn x0, #0")
 }
 
 func TestCodegen_ARM64_Arithmetic_ThreeRegisterWord(t *testing.T) {
@@ -395,16 +395,16 @@ func TestCodegen_ARM64_Arithmetic_ThreeRegisterWord(t *testing.T) {
 		src  string
 		want string
 	}{
-		{name: "add", src: `fun f (a int, b int) -> int { return a + b; }`, want: "add w0, w0, w1"},
-		{name: "subtract", src: `fun f (a int, b int) -> int { return a - b; }`, want: "sub w0, w0, w1"},
-		{name: "multiply", src: `fun f (a int, b int) -> int { return a * b; }`, want: "mul w0, w0, w1"},
+		{name: "add", src: `fun f (a int, b int) -> int { return a + b; }`, want: "add x0, x0, x1"},
+		{name: "subtract", src: `fun f (a int, b int) -> int { return a - b; }`, want: "sub x0, x0, x1"},
+		{name: "multiply", src: `fun f (a int, b int) -> int { return a * b; }`, want: "mul x0, x0, x1"},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			asm := requireGeneratesARM64(t, tt.src+` fun main () -> int { return 0; }`)
 
-			// with nothing else live, the parameters are read where they arrived (a in w0, b in w1), left operand first
+			// with nothing else live, the parameters are read where they arrived (a in x0, b in x1), left operand first
 			assert.Contains(t, instructions(asm), tt.want)
 		})
 	}
@@ -419,7 +419,7 @@ func TestCodegen_ARM64_Divide_TrapIsLaidOutAfterTheDivide(t *testing.T) {
 	stop := requireOnly(t, asm, "brk")
 	div := requireOnly(t, asm, "sdiv")
 
-	assert.Regexp(t, `^sdiv w\d+, w0, w\d+$`, div, "the dividend is the first source")
+	assert.Regexp(t, `^sdiv x\d+, x0, x\d+$`, div, "the dividend is the first source")
 	// a nonzero divisor runs straight on into the divide, and only a zero one jumps away to stop the program
 	assertContainsSeq(t, asm, div, stop)
 }
@@ -431,7 +431,7 @@ func TestCodegen_ARM64_Call_BranchesWithLink(t *testing.T) {
 	`)
 
 	// the argument goes in the first argument register before the call
-	assertContainsSeq(t, asm, "movz w0, #1", "bl target")
+	assertContainsSeq(t, asm, "movz x0, #1", "bl target")
 }
 
 func TestCodegen_ARM64_Negate_IntoWordRegister(t *testing.T) {
@@ -440,8 +440,8 @@ func TestCodegen_ARM64_Negate_IntoWordRegister(t *testing.T) {
 		fun main () -> int { return 0; }
 	`)
 
-	// a arrives in w0, which is also where the result leaves from
-	assert.Contains(t, instructions(asm), "neg w0, w0")
+	// a arrives in x0, which is also where the result leaves from
+	assert.Contains(t, instructions(asm), "neg x0, x0")
 }
 
 func TestCodegen_ARM64_Conditional_ComparisonBranchesOnFlags(t *testing.T) {
@@ -480,12 +480,12 @@ func TestCodegen_ARM64_Comparison_ComparesAtOperandWidth(t *testing.T) {
 		cmp  string
 		cset string
 	}{
-		{name: "int", src: `fun f (a int, b int) -> bool { return a < b; }`, cmp: `^cmp w0, w1$`, cset: "cset w0, lt"},
+		{name: "int", src: `fun f (a int, b int) -> bool { return a < b; }`, cmp: `^cmp x0, x1$`, cset: "cset w0, lt"},
 		{name: "pointer", src: `fun f (p *int) -> bool { return p == nil; }`, cmp: `^cmp x0, x\d+$`, cset: "cset w0, eq"},
 		{name: "bool", src: `fun f (a bool, b bool) -> bool { return a != b; }`, cmp: `^cmp w0, w1$`, cset: "cset w0, ne"},
-		{name: "less equal", src: `fun f (a int, b int) -> bool { return a <= b; }`, cmp: `^cmp w0, w1$`, cset: "cset w0, le"},
-		{name: "greater", src: `fun f (a int, b int) -> bool { return a > b; }`, cmp: `^cmp w0, w1$`, cset: "cset w0, gt"},
-		{name: "greater equal", src: `fun f (a int, b int) -> bool { return a >= b; }`, cmp: `^cmp w0, w1$`, cset: "cset w0, ge"},
+		{name: "less equal", src: `fun f (a int, b int) -> bool { return a <= b; }`, cmp: `^cmp x0, x1$`, cset: "cset w0, le"},
+		{name: "greater", src: `fun f (a int, b int) -> bool { return a > b; }`, cmp: `^cmp x0, x1$`, cset: "cset w0, gt"},
+		{name: "greater equal", src: `fun f (a int, b int) -> bool { return a >= b; }`, cmp: `^cmp x0, x1$`, cset: "cset w0, ge"},
 	}
 
 	for _, tt := range tests {
@@ -512,7 +512,7 @@ func TestCodegen_ARM64_Deref_LoadsThroughAddressRegister(t *testing.T) {
 
 	addr := requireLocalAddrRegister(t, asm)
 
-	assertContainsMatch(t, asm, `^ldr w\d+, \[`+addr+`\]$`)
+	assertContainsMatch(t, asm, `^ldr x\d+, \[`+addr+`\]$`)
 }
 
 func TestCodegen_ARM64_DerefAssignment_StoresThroughAddressRegister(t *testing.T) {
@@ -520,7 +520,7 @@ func TestCodegen_ARM64_DerefAssignment_StoresThroughAddressRegister(t *testing.T
 
 	addr := requireLocalAddrRegister(t, asm)
 
-	assertContainsMatch(t, asm, `^str w\d+, \[`+addr+`\]$`)
+	assertContainsMatch(t, asm, `^str x\d+, \[`+addr+`\]$`)
 }
 
 func TestCodegen_ARM64_Field_ReachedAtOffsetFromPointer(t *testing.T) {
@@ -529,16 +529,16 @@ func TestCodegen_ARM64_Field_ReachedAtOffsetFromPointer(t *testing.T) {
 		src  string
 		want string
 	}{
-		{name: "load", src: `fun f (p *(int, int, int)) -> int { return (*p).2; }`, want: "ldr w0, [x0, #8]"},
-		{name: "store", src: `fun f (p *(int, int, int), v int) -> int { (*p).2 = v; return 0; }`, want: "str w1, [x0, #8]"},
-		{name: "address", src: `fun f (p *(int, int, int)) -> *int { return &(*p).2; }`, want: "add x0, x0, #8"},
+		{name: "load", src: `fun f (p *(int, int, int)) -> int { return (*p).2; }`, want: "ldr x0, [x0, #16]"},
+		{name: "store", src: `fun f (p *(int, int, int), v int) -> int { (*p).2 = v; return 0; }`, want: "str x1, [x0, #16]"},
+		{name: "address", src: `fun f (p *(int, int, int)) -> *int { return &(*p).2; }`, want: "add x0, x0, #16"},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			asm := requireGeneratesARM64(t, tt.src+` fun main () -> int { return 0; }`)
 
-			// the third int is 8 bytes past the pointer, which arrives in x0
+			// the third int is 16 bytes past the pointer, which arrives in x0
 			assert.Contains(t, instructions(asm), tt.want)
 		})
 	}

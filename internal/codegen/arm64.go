@@ -427,7 +427,7 @@ func (arm64) value(e *emitter[ARM64Inst], v *ssa.Value) error {
 		e.emit(ARM64Inst{Op: ARM64CSET, Size: arm64RegSize(size), Args: [3]ARM64Operand{arm64Reg(v.Loc.Reg), arm64Cond(arm64Conds[v.Cond()])}})
 	case ssa.OpARM64EORconst:
 		// xors its operand with the constant lowering left in v
-		e.emit(ARM64Inst{Op: ARM64EOR, Size: arm64RegSize(size), Args: [3]ARM64Operand{arm64Reg(v.Loc.Reg), arm64Reg(v.Args[0].Loc.Reg), arm64Imm(int64(v.Value.(int32)))}})
+		e.emit(ARM64Inst{Op: ARM64EOR, Size: arm64RegSize(size), Args: [3]ARM64Operand{arm64Reg(v.Loc.Reg), arm64Reg(v.Args[0].Loc.Reg), arm64Imm(v.Value.(int64))}})
 	case ssa.OpARM64ADRP:
 		arm64SymAddr(e, v.Loc.Reg, e.funcLabel(v.Callee()))
 	case ssa.OpARM64BL:
@@ -455,7 +455,7 @@ func arm64Literal(v *ssa.Value) int64 {
 		}
 		return 0
 	}
-	return int64(v.Value.(int32))
+	return v.Value.(int64)
 }
 
 // arm64Copy moves size bytes from src to dst, wherever each of them lives

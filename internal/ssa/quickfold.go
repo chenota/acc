@@ -37,8 +37,8 @@ func quickFold(f *Func) error {
 func evaluateBop(op Op, t *types.Type, left, right any) (any, bool) {
 	switch {
 	case types.Equal(t, types.Int()):
-		leftVal := left.(int32)
-		rightVal := right.(int32)
+		leftVal := left.(int64)
+		rightVal := right.(int64)
 
 		switch op {
 		case OpAdd:

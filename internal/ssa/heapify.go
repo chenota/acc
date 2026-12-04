@@ -14,7 +14,7 @@ func heapify(f *Func) error {
 		i := block.firstUse(slot)
 
 		size := f.insertValueAt(i, OpLiteral, types.Int(), block)
-		size.Value = int32(slot.Type.Size())
+		size.Value = int64(slot.Type.Size())
 
 		alloc := f.insertValueAt(i+1, OpStaticCall, types.Pointer(slot.Type), block)
 		alloc.Value = Alloc

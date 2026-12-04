@@ -401,8 +401,7 @@ func (b *builder) genClosure(dest addr, expr *ir.Node, code *Func, lambda *ir.No
 // genZero is a zero literal of the register-sized type t
 func (b *builder) genZero(t *types.Type) *Value {
 	v := b.targetFunc.appendValue(OpLiteral, t, b.currentBlock)
-	// TODO: This needs to be an int64(0) when there's better plumbing for this sort of thing
-	v.Value = int32(0)
+	v.Value = int64(0)
 	return v
 }
 
@@ -1011,7 +1010,7 @@ func (b *builder) genIdent(expr *ir.Node) (*Value, error) {
 func (b *builder) genInt(expr *ir.Node) (*Value, error) {
 	if types.Equal(expr.Type, types.Int()) {
 		v := b.targetFunc.appendValue(OpLiteral, types.Int(), b.currentBlock)
-		v.Value = int32(expr.Val.(*big.Int).Int64())
+		v.Value = expr.Val.(*big.Int).Int64()
 		return v, nil
 	}
 	return nil, diagnostic.NewError(expr.Pos, "unknown integer type: %v", expr.Type)
@@ -1047,7 +1046,7 @@ func (b *builder) genBop(expr *ir.Node) (*Value, error) {
 // genDivideCheck branches off to stop the program when divisor is zero
 func (b *builder) genDivideCheck(divisor *Value) {
 	zero := b.targetFunc.appendValue(OpLiteral, divisor.Type, b.currentBlock)
-	zero.Value = int32(0)
+	zero.Value = int64(0)
 
 	isZero := b.targetFunc.appendValue(OpEqual, types.Bool(), b.currentBlock)
 	isZero.setArgs(divisor, zero)

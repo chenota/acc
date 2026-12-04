@@ -33,7 +33,7 @@ func unaryFold(f *Func) error {
 func evaluateUop(op Op, t *types.Type, sub any) (any, bool) {
 	switch {
 	case types.Equal(t, types.Int()):
-		val := sub.(int32)
+		val := sub.(int64)
 
 		switch op {
 		case OpNegate:

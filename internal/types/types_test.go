@@ -47,7 +47,7 @@ func TestLeaves_Scalar(t *testing.T) {
 }
 
 func TestLeaves_Tuple(t *testing.T) {
-	assert.Equal(t, []int{0, 4}, leafOffsets(Tuple([]*Type{Int(), Int()})))
+	assert.Equal(t, []int{0, 8}, leafOffsets(Tuple([]*Type{Int(), Int()})))
 }
 
 func TestLeaves_TupleSkipsPadding(t *testing.T) {
@@ -56,7 +56,7 @@ func TestLeaves_TupleSkipsPadding(t *testing.T) {
 }
 
 func TestLeaves_NestedTuple(t *testing.T) {
-	assert.Equal(t, []int{0, 4, 8}, leafOffsets(Tuple([]*Type{Tuple([]*Type{Int(), Int()}), Int()})))
+	assert.Equal(t, []int{0, 8, 16}, leafOffsets(Tuple([]*Type{Tuple([]*Type{Int(), Int()}), Int()})))
 }
 
 func TestLeaves_UnitField(t *testing.T) {

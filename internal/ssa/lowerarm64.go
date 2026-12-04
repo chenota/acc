@@ -21,7 +21,7 @@ func lowerValueARM64(v *Value) {
 		v.Op = OpARM64NEG
 	case OpNot:
 		v.Op = OpARM64EORconst
-		v.Value = int32(1)
+		v.Value = int64(1)
 	case OpEqual, OpNotEqual, OpLess, OpLessEqual, OpGreater, OpGreaterEqual:
 		lowerComparison(v, OpARM64CMP, OpARM64CSET)
 	case OpLiteral:

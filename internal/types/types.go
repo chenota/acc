@@ -366,9 +366,9 @@ func (t *Type) Size() int {
 		return 1
 	case KInt16, KUint16:
 		return 2
-	case KInt, KInt32, KUint32:
+	case KInt32, KUint32:
 		return 4
-	case KInt64, KUint64:
+	case KInt, KInt64, KUint64:
 		return 8
 	case KTuple:
 		var size int
@@ -390,9 +390,9 @@ func (t *Type) Align() int {
 		return 1
 	case KInt16, KUint16:
 		return 2
-	case KInt, KInt32, KUint32:
+	case KInt32, KUint32:
 		return 4
-	case KInt64, KUint64:
+	case KInt, KInt64, KUint64:
 		return 8
 	case KTuple:
 		align := 1

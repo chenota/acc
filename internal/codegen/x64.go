@@ -380,7 +380,7 @@ func (x64) value(e *emitter[X64Inst], v *ssa.Value) error {
 		// xors its operand with the constant lowering left in v
 		e.emit(
 			X64Inst{Op: X64MOV, Size: size, Src: toOperand(v.Args[0]), Dst: toOperand(v)},
-			X64Inst{Op: X64XOR, Size: size, Src: x64Imm(int64(v.Value.(int32))), Dst: toOperand(v)},
+			X64Inst{Op: X64XOR, Size: size, Src: x64Imm(v.Value.(int64)), Dst: toOperand(v)},
 		)
 	case ssa.OpCopy:
 		e.emit(X64Inst{Op: X64MOV, Size: size, Src: toOperand(v.Args[0]), Dst: toOperand(v)})
@@ -410,7 +410,7 @@ func literalImmediate(v *ssa.Value) X64Operand {
 		}
 		return x64Imm(0)
 	}
-	return x64Imm(int64(v.Value.(int32)))
+	return x64Imm(v.Value.(int64))
 }
 
 // slotOperand is the memory operand addressing a slot in the current frame.

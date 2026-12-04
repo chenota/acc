@@ -168,7 +168,7 @@ func TestAnalyze_TrailingValue_Err(t *testing.T) {
 		{"value in unit function", `fun f () { 1 } fun main () -> int { return 0; }`},
 		{"tuple for int", `fun main () -> int { (1, 2) }`},
 		{"int for tuple", `fun f () -> (int, int) { 1 } fun main () -> int { return 0; }`},
-		{"overflowing literal", `fun main () -> int { 2_147_483_648 }`},
+		{"overflowing literal", `fun main () -> int { 9_223_372_036_854_775_808 }`},
 		{"undeclared variable", `fun main () -> int { x }`},
 		{"variable from another function", `fun f () -> int { let x = 1; return x; } fun main () -> int { x }`},
 	}
@@ -188,7 +188,7 @@ func TestAnalyze_DuplicateParam(t *testing.T) {
 }
 
 func TestAnalyze_Overflow(t *testing.T) {
-	_, err := analyzeSrc(t, `fun main () -> int { return 2_147_483_648; }`)
+	_, err := analyzeSrc(t, `fun main () -> int { return 9_223_372_036_854_775_808; }`)
 
 	assert.Error(t, err)
 }
@@ -1275,7 +1275,7 @@ func TestAnalyze_Comparison_Err(t *testing.T) {
 		{"nil and nil", `fun main () -> int { let b = nil == nil; return 0; }`},
 		{"nil and untyped int", `fun main () -> int { let b = nil == 1; return 0; }`},
 		{"nil and int", `fun main () -> int { let x = 1; let b = x != nil; return 0; }`},
-		{"overflowing literal", `fun main () -> int { let x = 1; let b = x < 2_147_483_648; return 0; }`},
+		{"overflowing literal", `fun main () -> int { let x = 1; let b = x < 9_223_372_036_854_775_808; return 0; }`},
 		{"ordered bools", `fun main () -> int { let b = true < false; return 0; }`},
 		{"ordered pointers", `fun main () -> int { let x = 1; let b = &x <= &x; return 0; }`},
 		{"functions", `fun f () {} fun main () -> int { let b = f == f; return 0; }`},

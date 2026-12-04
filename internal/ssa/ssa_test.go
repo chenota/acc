@@ -23,7 +23,7 @@ func TestGenSsa_FoldsToLiteral(t *testing.T) {
 		name string
 		fn   string // the function to inspect, "main" when empty
 		src  string
-		want int32
+		want int64
 	}{
 		{
 			name: "literal",
@@ -47,8 +47,8 @@ func TestGenSsa_FoldsToLiteral(t *testing.T) {
 		},
 		{
 			name: "addition wraps on overflow",
-			src:  fmt.Sprintf(`fun main () -> int { return %d + 1; }`, math.MaxInt32),
-			want: math.MinInt32,
+			src:  fmt.Sprintf(`fun main () -> int { return %d + 1; }`, math.MaxInt64),
+			want: math.MinInt64,
 		},
 		{
 			name: "unary operand folds",
@@ -269,7 +269,7 @@ func TestGenSsa_Divide_StopsOnZeroDivisor(t *testing.T) {
 			assert.Equal(t, 1, throughCopies(cmp.Args[0]).Value, "the divisor is the second parameter")
 			zero := throughCopies(cmp.Args[1])
 			assert.Equal(t, OpX64MOVconst, zero.Op)
-			assert.Equal(t, int32(0), zero.Value)
+			assert.Equal(t, int64(0), zero.Value)
 
 			// a zero divisor reaches a trap that stops the program, and nothing after it
 			fail := f.Entry.Successors[0]
@@ -524,7 +524,7 @@ func TestBranchFold_NegationFlipsTheBranch(t *testing.T) {
 			require.Equal(t, OpPhi, phi.Op)
 			i := slices.Index(merge.Predecessors, arm)
 			require.GreaterOrEqual(t, i, 0)
-			assert.Equal(t, int32(1), throughCopies(phi.Args[i]).Value)
+			assert.Equal(t, int64(1), throughCopies(phi.Args[i]).Value)
 		})
 	}
 }
@@ -576,7 +576,7 @@ func TestBranchFold_ConstantConditionTakesOneArm(t *testing.T) {
 		{"true", func(t *testing.T, v *Value) { assert.Equal(t, OpParam, v.Op, "the consequent returns x") }},
 		{"false", func(t *testing.T, v *Value) {
 			assert.Equal(t, OpX64MOVconst, v.Op)
-			assert.Equal(t, int32(2), v.Value, "the alternative returns 2")
+			assert.Equal(t, int64(2), v.Value, "the alternative returns 2")
 		}},
 	}
 
@@ -648,7 +648,7 @@ func TestBranchFold_PhiKeepsTheOperandsOfEdgesLeft(t *testing.T) {
 
 	// c being true takes the first arm straight out with 1, and the other way out leaves with 3
 	for i, p := range exit.Predecessors {
-		want := int32(3)
+		want := int64(3)
 		if p == branch.Successors[0] {
 			want = 1
 		}
@@ -747,7 +747,7 @@ func TestLower_TrapBecomesMachineOp(t *testing.T) {
 func TestLower_NotFlipsTheLowBit(t *testing.T) {
 	f := requireFunc(t, requireBuildSSA(t, `fun f (a bool) -> bool { return !a; }`), "f")
 
-	assert.Equal(t, int32(1), requireReturned(t, f.Entry).Value)
+	assert.Equal(t, int64(1), requireReturned(t, f.Entry).Value)
 }
 
 func TestUnaryFold_BranchConditionIsKept(t *testing.T) {
@@ -974,7 +974,7 @@ func TestGenSsa_Deref_AssignmentStoresThroughPointer(t *testing.T) {
 	assert.Nil(t, store.Slot())
 	require.Len(t, store.Args, 2)
 	assert.Equal(t, OpX64MOVconst, store.Args[0].Op)
-	assert.Equal(t, int32(20), store.Args[0].Value)
+	assert.Equal(t, int64(20), store.Args[0].Value)
 	assert.Equal(t, OpX64LEAQslot, store.Args[1].Op)
 
 	// a store produces nothing, so it never claims a register
@@ -1310,7 +1310,7 @@ func TestLowerCalls_StackArgsLayoutPerTarget(t *testing.T) {
 		// every stack argument takes a whole 8-byte slot
 		{"aapcs", target.ARM64AAPCS, [4]int{0, 8, 16, 24}, 32},
 		// each one packs in at its own size and alignment
-		{"apple", target.ARM64Apple, [4]int{0, 4, 8, 16}, 17},
+		{"apple", target.ARM64Apple, [4]int{0, 8, 16, 24}, 25},
 	}
 
 	for _, tt := range tests {
@@ -1358,7 +1358,7 @@ func TestLowerResults_OverflowResultsLayoutPerTarget(t *testing.T) {
 		// the results start a slot above the lone stack argument
 		{"aapcs", target.ARM64AAPCS, [2]int{8, 16}, 24},
 		// the bool result packs right after the bool argument, and the int aligns up past it
-		{"apple", target.ARM64Apple, [2]int{1, 4}, 8},
+		{"apple", target.ARM64Apple, [2]int{1, 8}, 16},
 	}
 
 	for _, tt := range tests {
@@ -1394,7 +1394,7 @@ func TestUnoptimized_Nil(t *testing.T) {
 	require.Len(t, literals, 1)
 
 	// nil is an ordinary zero literal, widened to fill a whole pointer
-	assert.Equal(t, int32(0), literals[0].Value)
+	assert.Equal(t, int64(0), literals[0].Value)
 	assert.True(t, types.Equal(types.Int64(), literals[0].Type))
 }
 
@@ -1772,7 +1772,7 @@ func TestGenSsa_Closure_ImmutableCaptureIsCopied(t *testing.T) {
 	// nothing ever writes x, so the only field holds a copy of its value and x needs no storage of its own
 	capture := requireStoredAt(t, f, env, 0)
 	require.Equal(t, OpX64MOVconst, capture.Op)
-	assert.Equal(t, int32(10), capture.Value)
+	assert.Equal(t, int64(10), capture.Value)
 	assert.Nil(t, slotNamed(f, "x"))
 
 	// the caller leaves the environment in the context register, so that is where it is read from
@@ -2155,10 +2155,10 @@ func TestGenSsa_Conditional_BuildsDiamond(t *testing.T) {
 	// each operand lines up with the predecessor it comes in from
 	assert.Same(t, then, phi.Args[0].Block)
 	assert.Equal(t, OpX64MOVconst, phi.Args[0].Op)
-	assert.Equal(t, int32(1), phi.Args[0].Value)
+	assert.Equal(t, int64(1), phi.Args[0].Value)
 	assert.Same(t, els, phi.Args[1].Block)
 	assert.Equal(t, OpX64MOVconst, phi.Args[1].Op)
-	assert.Equal(t, int32(2), phi.Args[1].Value)
+	assert.Equal(t, int64(2), phi.Args[1].Value)
 
 	assert.Empty(t, findValues(then.Values, OpStaticStore), "the slot is promoted out of memory")
 	assert.Empty(t, findValues(els.Values, OpStaticStore), "the slot is promoted out of memory")
@@ -2250,7 +2250,7 @@ func TestMem2Reg_ArmThatReturnsLeavesNothingToMerge(t *testing.T) {
 	merge := f.Entry.Successors[1].Successors[0]
 	ret := requireReturned(t, merge)
 	assert.Equal(t, OpX64MOVconst, ret.Op)
-	assert.Equal(t, int32(2), ret.Value)
+	assert.Equal(t, int64(2), ret.Value)
 }
 
 // TestSpill_ValueReadAcrossABranchKeepsItsRegister covers a value read before a branch and read again once it merges
@@ -2442,12 +2442,12 @@ func TestSpill_PhisBeyondTheRegistersWaitInMemory(t *testing.T) {
 	thenStores := findStoresTo(then, last.Slot())
 	require.Len(t, thenStores, 1)
 	assert.Equal(t, OpX64MOVconst, thenStores[0].Args[0].Op)
-	assert.Equal(t, int32(16), thenStores[0].Args[0].Value)
+	assert.Equal(t, int64(16), thenStores[0].Args[0].Value)
 
 	elseStores := findStoresTo(els, last.Slot())
 	require.Len(t, elseStores, 1)
 	assert.Equal(t, OpX64MOVconst, elseStores[0].Args[0].Op)
-	assert.Equal(t, int32(32), elseStores[0].Args[0].Value)
+	assert.Equal(t, int64(32), elseStores[0].Args[0].Value)
 
 	// every arm's literals outnumber the registers, so some are rebuilt to be stored for a memory phi;
 	// once that phi is gone, nothing reads the literal it was handed, so that literal goes too
@@ -2619,8 +2619,8 @@ func TestSpill_BackEdgeRebuildsLiteralEvictedInTheBody(t *testing.T) {
 	restore := restores[0]
 
 	assert.Equal(t, OpX64MOVconst, restore.Op)
-	assert.Equal(t, int32(7), restore.Value)
-	assert.Equal(t, requireLiteral(t, f.Entry, int32(7)).Loc, restore.Loc)
+	assert.Equal(t, int64(7), restore.Value)
+	assert.Equal(t, requireLiteral(t, f.Entry, int64(7)).Loc, restore.Loc)
 }
 
 func TestSpill_MemoryPhiTakesItsOperandOnTheBackEdge(t *testing.T) {
