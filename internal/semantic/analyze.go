@@ -2,7 +2,6 @@ package semantic
 
 import (
 	"fmt"
-	"math"
 	"math/big"
 	"slices"
 
@@ -888,7 +887,7 @@ func (a *analyzer) inferNegate(scope *ir.Table, n *ir.Node) error {
 	if err := a.inferExpr(scope, e); err != nil {
 		return err
 	}
-	if !isNumeric(e.Type) {
+	if !isNegatable(e.Type) {
 		return diagnostic.NewError(n.Pos, "negation unavailable for type: %v", e.Type)
 	}
 
@@ -906,7 +905,7 @@ func (a *analyzer) checkNegate(scope *ir.Table, n *ir.Node, want *types.Type) er
 	if err := a.checkExpr(scope, e, want); err != nil {
 		return err
 	}
-	if !isNumeric(e.Type) {
+	if !isNegatable(e.Type) {
 		return diagnostic.NewError(n.Pos, "negation unavailable for type: %v", e.Type)
 	}
 
@@ -1009,6 +1008,10 @@ func isNumeric(t *types.Type) bool {
 	return t.IsConcreteNumeric() || t.IsUntypedNumeric()
 }
 
+func isNegatable(t *types.Type) bool {
+	return isNumeric(t) && !t.IsUnsigned()
+}
+
 func isUntyped(t *types.Type) bool {
 	return t.IsUntypedNumeric() || t.IsUntypedNil()
 }
@@ -1075,9 +1078,8 @@ func (a *analyzer) registerGlobalFunction(scope *ir.Table, f *ir.Node) error {
 		return err
 	}
 
-	// TODO: widen this to any integer type once more than one exists.
-	if f.Signature.Name.Ident() == "main" && !types.Equal(sigType.Result(), types.Int()) {
-		return diagnostic.NewError(f.Pos, "main must return int, got %v", sigType.Result())
+	if f.Signature.Name.Ident() == "main" && !sigType.Result().IsConcreteNumeric() {
+		return diagnostic.NewError(f.Pos, "main must return an integer type, got %v", sigType.Result())
 	}
 
 	f.Type = sigType
@@ -1223,14 +1225,26 @@ func (a *analyzer) checkInt(i *ir.Node, want *types.Type) error {
 
 	intVal := i.Val.(*big.Int)
 
-	if types.Equal(want, types.Int()) {
-		max32 := big.NewInt(math.MaxInt32)
-		min32 := big.NewInt(math.MinInt32)
-		if intVal.Cmp(max32) > 0 || intVal.Cmp(min32) < 0 {
-			return diagnostic.NewError(i.Pos, "overflow: integer value %v too large for type %v", intVal, types.Int())
+	if want.IsConcreteNumeric() {
+		lo, hi := intBounds(want)
+		if intVal.Cmp(hi) > 0 || intVal.Cmp(lo) < 0 {
+			return diagnostic.NewError(i.Pos, "overflow: integer value %v out of range for type %v", intVal, want)
 		}
-		i.Type = types.Int()
+		i.Type = want
 	}
 
 	return nil
+}
+
+func intBounds(t *types.Type) (*big.Int, *big.Int) {
+	bits := uint(t.Size() * 8)
+
+	if t.IsUnsigned() {
+		hi := new(big.Int).Lsh(big.NewInt(1), bits)
+		return big.NewInt(0), hi.Sub(hi, big.NewInt(1))
+	}
+
+	hi := new(big.Int).Lsh(big.NewInt(1), bits-1)
+	lo := new(big.Int).Neg(hi)
+	return lo, hi.Sub(hi, big.NewInt(1))
 }

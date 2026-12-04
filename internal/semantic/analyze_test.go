@@ -1714,3 +1714,28 @@ func captureNames(fun *ir.Node) []string {
 
 	return names
 }
+
+func TestAnalyze_IntegerWidths_Err(t *testing.T) {
+	tests := []struct {
+		name string
+		test string
+	}{
+		{"main returns bool", `fun main () -> bool { return true; }`},
+		{"mixed signedness", `fun main () -> int { let a int8 = 1; let b uint8 = 2; let c = a + b; return 0; }`},
+		{"mixed widths", `fun main () -> int { let a int8 = 1; let b uint16 = 2; let c = a * b; return 0; }`},
+		{"int and int64", `fun main () -> int { let a int = 1; let b int64 = 2; let c = a - b; return 0; }`},
+		{"mixed compound assignment", `fun main () -> int { let a uint32 = 1; let b uint64 = 2; a += b; return 0; }`},
+		{"mixed comparison", `fun main () -> int { let a int16 = 1; let b uint16 = 2; let c = a < b; return 0; }`},
+		{"mixed assignment", `fun main () -> int { let a int8 = 1; let b int16 = 2; a = b; return 0; }`},
+		{"mixed call argument", `fun f (x uint8) -> uint8 { x } fun main () -> int { let a int8 = 1; f(a); return 0; }`},
+		{"negate unsigned", `fun main () -> int { let a uint8 = 1; let b = -a; return 0; }`},
+		{"negative literal for unsigned", `fun main () -> int { let a uint8 = -1; return 0; }`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := analyzeSrc(t, tt.test)
+			assert.Error(t, err)
+		})
+	}
+}

@@ -87,7 +87,25 @@ func (t *Type) IsConcreteNumeric() bool {
 		return false
 	}
 
-	return t.kind == KInt
+	switch t.kind {
+	case KInt, KInt8, KInt16, KInt64, KUint8, KUint16, KUint32, KUint64:
+		return true
+	default:
+		return false
+	}
+}
+
+func (t *Type) IsUnsigned() bool {
+	if t == nil {
+		return false
+	}
+
+	switch t.kind {
+	case KUint8, KUint16, KUint32, KUint64:
+		return true
+	default:
+		return false
+	}
 }
 
 func (t *Type) String() string {
