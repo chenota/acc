@@ -34,26 +34,42 @@ func (p *parser) typ() (*types.Type, error) {
 	switch tok.Kind {
 	case lexer.KStar:
 		p.t.Advance()
-
 		subType, err := p.typ()
 		if err != nil {
 			return nil, err
 		}
-
 		return types.Pointer(subType), nil
 	case lexer.KFunKw:
 		return p.functionType()
 	case lexer.KLParen:
 		p.t.Advance()
-
 		return p.parenType()
-	case lexer.KIntKw:
+	case lexer.KIntKw, lexer.KInt32Kw:
 		p.t.Advance()
-
 		return types.Int(), nil
+	case lexer.KInt8Kw:
+		p.t.Advance()
+		return types.Int8(), nil
+	case lexer.KInt16Kw:
+		p.t.Advance()
+		return types.Int16(), nil
+	case lexer.KInt64Kw:
+		p.t.Advance()
+		return types.Int64(), nil
+	case lexer.KUint8Kw:
+		p.t.Advance()
+		return types.Uint8(), nil
+	case lexer.KUint16Kw:
+		p.t.Advance()
+		return types.Uint16(), nil
+	case lexer.KUint32Kw:
+		p.t.Advance()
+		return types.Uint32(), nil
+	case lexer.KUint64Kw:
+		p.t.Advance()
+		return types.Uint64(), nil
 	case lexer.KBoolKw:
 		p.t.Advance()
-
 		return types.Bool(), nil
 	default:
 		return nil, diagnostic.NewError(tok.Pos, "expected type")

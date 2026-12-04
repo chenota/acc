@@ -50,6 +50,14 @@ const (
 	KGreaterEq
 	KNot
 	KAndKw
+	KInt8Kw
+	KInt16Kw
+	KInt32Kw
+	KInt64Kw
+	KUint8Kw
+	KUint16Kw
+	KUint32Kw
+	KUint64Kw
 )
 
 type tokenRule struct {
@@ -60,6 +68,14 @@ type tokenRule struct {
 var rules = []tokenRule{
 	{KFunKw, mustAnchor(`fun`)},
 	{KIntKw, mustAnchor(`int`)},
+	{KInt8Kw, mustAnchor(`int8`)},
+	{KInt16Kw, mustAnchor(`int16`)},
+	{KInt32Kw, mustAnchor(`int32`)},
+	{KInt64Kw, mustAnchor(`int64`)},
+	{KUint8Kw, mustAnchor(`uint8`)},
+	{KUint16Kw, mustAnchor(`uint16`)},
+	{KUint32Kw, mustAnchor(`uint32`)},
+	{KUint64Kw, mustAnchor(`uint64`)},
 	{KReturnKw, mustAnchor(`return`)},
 	{KLetKw, mustAnchor(`let`)},
 	{KNilKw, mustAnchor(`nil`)},

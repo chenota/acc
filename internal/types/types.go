@@ -20,6 +20,12 @@ const (
 	KInt64
 	KBool
 	KFlags
+	KInt8
+	KInt16
+	KUint8
+	KUint16
+	KUint32
+	KUint64
 )
 
 // code pointer, environment pointer
@@ -94,8 +100,20 @@ func (t *Type) String() string {
 		return "untyped nil"
 	case KInt:
 		return "int"
+	case KInt8:
+		return "int8"
+	case KInt16:
+		return "int16"
 	case KInt64:
 		return "int64"
+	case KUint8:
+		return "uint8"
+	case KUint16:
+		return "uint16"
+	case KUint32:
+		return "uint32"
+	case KUint64:
+		return "uint64"
 	case KBool:
 		return "bool"
 	case KFlags:
@@ -240,8 +258,32 @@ func Int() *Type {
 	return &Type{kind: KInt}
 }
 
+func Int8() *Type {
+	return &Type{kind: KInt8}
+}
+
+func Int16() *Type {
+	return &Type{kind: KInt16}
+}
+
 func Int64() *Type {
 	return &Type{kind: KInt64}
+}
+
+func Uint8() *Type {
+	return &Type{kind: KUint8}
+}
+
+func Uint16() *Type {
+	return &Type{kind: KUint16}
+}
+
+func Uint32() *Type {
+	return &Type{kind: KUint32}
+}
+
+func Uint64() *Type {
+	return &Type{kind: KUint64}
 }
 
 func Bool() *Type {
@@ -295,11 +337,13 @@ func (t *Type) Size() int {
 	switch t.kind {
 	case KUnit, KFlags:
 		return 0
-	case KBool:
+	case KBool, KInt8, KUint8:
 		return 1
-	case KInt:
+	case KInt16, KUint16:
+		return 2
+	case KInt, KUint32:
 		return 4
-	case KInt64:
+	case KInt64, KUint64:
 		return 8
 	case KTuple:
 		var size int
@@ -317,11 +361,13 @@ func (t *Type) Size() int {
 // Align returns the address alignment the type requires, in bytes.
 func (t *Type) Align() int {
 	switch t.kind {
-	case KUnit, KBool, KFlags:
+	case KUnit, KBool, KFlags, KInt8, KUint8:
 		return 1
-	case KInt:
+	case KInt16, KUint16:
+		return 2
+	case KInt, KUint32:
 		return 4
-	case KInt64:
+	case KInt64, KUint64:
 		return 8
 	case KTuple:
 		align := 1

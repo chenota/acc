@@ -2081,3 +2081,41 @@ func requireTokenize(t *testing.T, input string) *lexer.TokenList {
 	require.NoError(t, err)
 	return tokens
 }
+
+func TestParser_IntegerTypes(t *testing.T) {
+	tests := []struct {
+		typ  string
+		want *types.Type
+	}{
+		{"int", types.Int()},
+		{"int8", types.Int8()},
+		{"int16", types.Int16()},
+		{"int32", types.Int()},
+		{"int64", types.Int64()},
+		{"uint8", types.Uint8()},
+		{"uint16", types.Uint16()},
+		{"uint32", types.Uint32()},
+		{"uint64", types.Uint64()},
+		{"*uint8", types.Pointer(types.Uint8())},
+		{"(int8, uint64)", types.Tuple([]*types.Type{types.Int8(), types.Uint64()})},
+		{"fun (int16) -> uint32", types.Function([]*types.Type{types.Int16()}, types.Uint32())},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.typ, func(t *testing.T) {
+			// each type is tested as the result type of an empty function
+			tokens := requireTokenize(t, fmt.Sprintf(`fun () -> %s {}`, tt.typ))
+
+			funcs, err := ParseProgram(tokens)
+			require.NoError(t, err)
+
+			require.Len(t, funcs, 1)
+			fun := funcs[0]
+
+			require.NotNil(t, fun.Signature)
+			require.NotNil(t, fun.Signature.Result)
+			assert.True(t, types.Equal(tt.want, fun.Signature.Result.Type),
+				"want %v, got %v", tt.want, fun.Signature.Result.Type)
+		})
+	}
+}
