@@ -194,6 +194,11 @@ func TestCodegen_Comparison_ComparesAtOperandWidth(t *testing.T) {
 		{name: "less equal", src: `fun f (a int, b int) -> bool { return a <= b; }`, cmpOp: "cmpq", setOp: "setle"},
 		{name: "greater", src: `fun f (a int, b int) -> bool { return a > b; }`, cmpOp: "cmpq", setOp: "setg"},
 		{name: "greater equal", src: `fun f (a int, b int) -> bool { return a >= b; }`, cmpOp: "cmpq", setOp: "setge"},
+		{name: "unsigned less", src: `fun f (a uint64, b uint64) -> bool { return a < b; }`, cmpOp: "cmpq", setOp: "setb"},
+		{name: "unsigned less equal", src: `fun f (a uint64, b uint64) -> bool { return a <= b; }`, cmpOp: "cmpq", setOp: "setbe"},
+		{name: "unsigned greater", src: `fun f (a uint64, b uint64) -> bool { return a > b; }`, cmpOp: "cmpq", setOp: "seta"},
+		{name: "unsigned greater equal", src: `fun f (a uint64, b uint64) -> bool { return a >= b; }`, cmpOp: "cmpq", setOp: "setae"},
+		{name: "uint32", src: `fun f (a uint32, b uint32) -> bool { return a < b; }`, cmpOp: "cmpl", setOp: "setb"},
 	}
 
 	for _, tt := range tests {
@@ -316,6 +321,45 @@ func TestCodegen_Conditional_ComparisonJumpsOnFlags(t *testing.T) {
 	}
 }
 
+func TestCodegen_Conditional_UnsignedComparisonJumpsOnFlags(t *testing.T) {
+	tests := []struct {
+		op   string
+		jump string
+	}{
+		{op: "<", jump: "jb"},
+		{op: "<=", jump: "jbe"},
+		{op: ">", jump: "ja"},
+		{op: ">=", jump: "jae"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.op, func(t *testing.T) {
+			asm := requireGeneratesAssembly(t, fmt.Sprintf(`
+				fun f (a uint64, b uint64) -> int { if a %s b { 1 } else { 2 } }
+				fun main () -> int { return 0; }
+			`, tt.op))
+
+			insts := instructions(asm)
+			i := slices.Index(insts, requireOnly(t, asm, "cmpq"))
+			require.Less(t, i+1, len(insts))
+			assert.Equal(t, tt.jump, mnemonic(insts[i+1]))
+		})
+	}
+}
+
+func TestCodegen_UnsignedDivide_ZeroesHighHalf(t *testing.T) {
+	asm := requireGeneratesAssembly(t, `
+		fun div (a uint64, b uint64) -> uint64 { return a / b; }
+		fun main () -> int { return 0; }
+	`)
+
+	// div divides rdx:rax, so an unsigned dividend's high half is zero rather than its sign
+	div := requireOnly(t, asm, "divq")
+	assertContainsSeq(t, asm, "xorl %edx, %edx", div)
+	assert.Empty(t, withMnemonic(asm, "cqo"))
+	assert.Empty(t, withMnemonic(asm, "idivq"))
+}
+
 func TestCodegen_Jumps_TargetLabelsDefinedOnce(t *testing.T) {
 	asm := requireGeneratesAssembly(t, `
 		fun f (n int) -> int { if n < 0 { return 1; }; if n == 0 { 2 } elif n == 1 { 3 } else { 4 } }
@@ -424,6 +468,17 @@ func TestCodegen_ARM64_Divide_TrapIsLaidOutAfterTheDivide(t *testing.T) {
 	assertContainsSeq(t, asm, div, stop)
 }
 
+func TestCodegen_ARM64_UnsignedDivide(t *testing.T) {
+	asm := requireGeneratesARM64(t, `
+		fun div (a uint64, b uint64) -> uint64 { return a / b; }
+		fun main () -> int { return 0; }
+	`)
+
+	div := requireOnly(t, asm, "udiv")
+	assert.Regexp(t, `^udiv x\d+, x0, x\d+$`, div, "the dividend is the first source")
+	assert.Empty(t, withMnemonic(asm, "sdiv"))
+}
+
 func TestCodegen_ARM64_Call_BranchesWithLink(t *testing.T) {
 	asm := requireGeneratesARM64(t, `
 		fun target (a int) -> int { return a; }
@@ -473,6 +528,32 @@ func TestCodegen_ARM64_Conditional_ComparisonBranchesOnFlags(t *testing.T) {
 	}
 }
 
+func TestCodegen_ARM64_Conditional_UnsignedComparisonBranchesOnFlags(t *testing.T) {
+	tests := []struct {
+		op     string
+		branch string
+	}{
+		{op: "<", branch: "b.lo"},
+		{op: "<=", branch: "b.ls"},
+		{op: ">", branch: "b.hi"},
+		{op: ">=", branch: "b.hs"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.op, func(t *testing.T) {
+			asm := requireGeneratesARM64(t, fmt.Sprintf(`
+				fun f (a uint64, b uint64) -> int { if a %s b { 1 } else { 2 } }
+				fun main () -> int { return 0; }
+			`, tt.op))
+
+			insts := instructions(asm)
+			i := slices.Index(insts, requireOnly(t, asm, "cmp"))
+			require.Less(t, i+1, len(insts))
+			assert.Equal(t, tt.branch, mnemonic(insts[i+1]))
+		})
+	}
+}
+
 func TestCodegen_ARM64_Comparison_ComparesAtOperandWidth(t *testing.T) {
 	tests := []struct {
 		name string
@@ -486,6 +567,11 @@ func TestCodegen_ARM64_Comparison_ComparesAtOperandWidth(t *testing.T) {
 		{name: "less equal", src: `fun f (a int, b int) -> bool { return a <= b; }`, cmp: `^cmp x0, x1$`, cset: "cset w0, le"},
 		{name: "greater", src: `fun f (a int, b int) -> bool { return a > b; }`, cmp: `^cmp x0, x1$`, cset: "cset w0, gt"},
 		{name: "greater equal", src: `fun f (a int, b int) -> bool { return a >= b; }`, cmp: `^cmp x0, x1$`, cset: "cset w0, ge"},
+		{name: "unsigned less", src: `fun f (a uint64, b uint64) -> bool { return a < b; }`, cmp: `^cmp x0, x1$`, cset: "cset w0, lo"},
+		{name: "unsigned less equal", src: `fun f (a uint64, b uint64) -> bool { return a <= b; }`, cmp: `^cmp x0, x1$`, cset: "cset w0, ls"},
+		{name: "unsigned greater", src: `fun f (a uint64, b uint64) -> bool { return a > b; }`, cmp: `^cmp x0, x1$`, cset: "cset w0, hi"},
+		{name: "unsigned greater equal", src: `fun f (a uint64, b uint64) -> bool { return a >= b; }`, cmp: `^cmp x0, x1$`, cset: "cset w0, hs"},
+		{name: "uint32", src: `fun f (a uint32, b uint32) -> bool { return a < b; }`, cmp: `^cmp w0, w1$`, cset: "cset w0, lo"},
 	}
 
 	for _, tt := range tests {

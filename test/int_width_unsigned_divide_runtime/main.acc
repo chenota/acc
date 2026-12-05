@@ -1,0 +1,15 @@
+fun div64 (a uint64, b uint64) -> uint64 {
+    a / b
+}
+
+fun div32 (a uint32, b uint32) -> uint32 {
+    a / b
+}
+
+fun main () -> uint8 {
+    if div64(10000000000000000000, 1000000000000000000) == 10 {
+        if div32(4000000000, 1000000000) == 4 { 14 } else { 2 }
+    } else {
+        1
+    }
+}

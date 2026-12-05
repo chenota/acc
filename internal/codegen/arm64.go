@@ -22,6 +22,7 @@ const (
 	ARM64SUB
 	ARM64MUL
 	ARM64SDIV
+	ARM64UDIV
 	ARM64NEG
 	ARM64EOR
 	ARM64ADRP // the 4KB page an address lies in
@@ -50,6 +51,7 @@ var arm64Mnemonics = map[ARM64Op]string{
 	ARM64SUB:  "sub",
 	ARM64MUL:  "mul",
 	ARM64SDIV: "sdiv",
+	ARM64UDIV: "udiv",
 	ARM64NEG:  "neg",
 	ARM64EOR:  "eor",
 	ARM64ADRP: "adrp",
@@ -79,6 +81,10 @@ const (
 	ARM64LE // signed less or equal
 	ARM64GT // signed greater
 	ARM64GE // signed greater or equal
+	ARM64LO // unsigned less
+	ARM64LS // unsigned less or equal
+	ARM64HI // unsigned greater
+	ARM64HS // unsigned greater or equal
 )
 
 var arm64CondNames = map[ARM64CondCode]string{
@@ -88,6 +94,10 @@ var arm64CondNames = map[ARM64CondCode]string{
 	ARM64LE: "le",
 	ARM64GT: "gt",
 	ARM64GE: "ge",
+	ARM64LO: "lo",
+	ARM64LS: "ls",
+	ARM64HI: "hi",
+	ARM64HS: "hs",
 }
 
 // ARM64Reloc is how the linker fills in a symbol operand, when it takes more than the symbol's plain address
@@ -384,15 +394,20 @@ var arm64BinaryOps = map[ssa.Op]ARM64Op{
 	ssa.OpARM64SUB:  ARM64SUB,
 	ssa.OpARM64MUL:  ARM64MUL,
 	ssa.OpARM64SDIV: ARM64SDIV,
+	ssa.OpARM64UDIV: ARM64UDIV,
 }
 
 var arm64Conds = map[ssa.Cond]ARM64CondCode{
-	ssa.CondEQ: ARM64EQ,
-	ssa.CondNE: ARM64NE,
-	ssa.CondLT: ARM64LT,
-	ssa.CondLE: ARM64LE,
-	ssa.CondGT: ARM64GT,
-	ssa.CondGE: ARM64GE,
+	ssa.CondEQ:  ARM64EQ,
+	ssa.CondNE:  ARM64NE,
+	ssa.CondLT:  ARM64LT,
+	ssa.CondLE:  ARM64LE,
+	ssa.CondGT:  ARM64GT,
+	ssa.CondGE:  ARM64GE,
+	ssa.CondULT: ARM64LO,
+	ssa.CondULE: ARM64LS,
+	ssa.CondUGT: ARM64HI,
+	ssa.CondUGE: ARM64HS,
 }
 
 func (arm64) value(e *emitter[ARM64Inst], v *ssa.Value) error {
@@ -416,7 +431,7 @@ func (arm64) value(e *emitter[ARM64Inst], v *ssa.Value) error {
 		arm64AddConst(e, v.Loc.Reg, s.Loc.Reg, s.Loc.Offset+v.Offset)
 	case ssa.OpARM64ADDconst:
 		arm64AddConst(e, v.Loc.Reg, v.Args[0].Loc.Reg, v.Offset)
-	case ssa.OpARM64ADD, ssa.OpARM64SUB, ssa.OpARM64MUL, ssa.OpARM64SDIV:
+	case ssa.OpARM64ADD, ssa.OpARM64SUB, ssa.OpARM64MUL, ssa.OpARM64SDIV, ssa.OpARM64UDIV:
 		e.emit(ARM64Inst{Op: arm64BinaryOps[v.Op], Size: arm64RegSize(size), Args: [3]ARM64Operand{arm64Reg(v.Loc.Reg), arm64Reg(v.Args[0].Loc.Reg), arm64Reg(v.Args[1].Loc.Reg)}})
 	case ssa.OpARM64NEG:
 		e.emit(ARM64Inst{Op: ARM64NEG, Size: arm64RegSize(size), Args: [3]ARM64Operand{arm64Reg(v.Loc.Reg), arm64Reg(v.Args[0].Loc.Reg)}})

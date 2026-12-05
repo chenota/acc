@@ -40,10 +40,16 @@ func lowerFor(arch buildcfg.Arch) (lowerValue, lowerBlock, error) {
 }
 
 func lowerComparison(v *Value, cmp, set Op) {
+	// pick cond based on op and signedness
+	cond := v.Op.info().cond
+	if v.Args[0].Type.IsUnsigned() {
+		cond = cond.Unsigned()
+	}
+
 	c := v.Block.Func.insertValueBefore(v, cmp, types.Flags(), v.Block)
 	c.setArgs(v.Args...)
 	v.setArgs(c)
-	v.Value = v.Op.info().cond
+	v.Value = cond
 	v.Op = set
 }
 

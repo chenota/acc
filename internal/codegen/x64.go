@@ -19,6 +19,7 @@ const (
 	X64SUB
 	X64IMUL
 	X64IDIV
+	X64DIV
 	X64SignExtendA // sign-extends the A register into D ahead of a divide
 	X64NEG
 	X64XOR
@@ -30,6 +31,10 @@ const (
 	X64SETLE
 	X64SETG
 	X64SETGE
+	X64SETB
+	X64SETBE
+	X64SETA
+	X64SETAE
 	X64JMP
 	X64JE
 	X64JNE
@@ -37,6 +42,10 @@ const (
 	X64JLE
 	X64JG
 	X64JGE
+	X64JB
+	X64JBE
+	X64JA
+	X64JAE
 	X64CALL
 	X64RET
 	X64PUSH
@@ -52,6 +61,7 @@ var x64Mnemonics = map[X64Op]string{
 	X64SUB:   "sub",
 	X64IMUL:  "imul",
 	X64IDIV:  "idiv",
+	X64DIV:   "div",
 	X64NEG:   "neg",
 	X64XOR:   "xor",
 	X64CMP:   "cmp",
@@ -62,6 +72,10 @@ var x64Mnemonics = map[X64Op]string{
 	X64SETLE: "setle",
 	X64SETG:  "setg",
 	X64SETGE: "setge",
+	X64SETB:  "setb",
+	X64SETBE: "setbe",
+	X64SETA:  "seta",
+	X64SETAE: "setae",
 	X64JMP:   "jmp",
 	X64JE:    "je",
 	X64JNE:   "jne",
@@ -69,6 +83,10 @@ var x64Mnemonics = map[X64Op]string{
 	X64JLE:   "jle",
 	X64JG:    "jg",
 	X64JGE:   "jge",
+	X64JB:    "jb",
+	X64JBE:   "jbe",
+	X64JA:    "ja",
+	X64JAE:   "jae",
 	X64CALL:  "call",
 	X64RET:   "ret",
 	X64PUSH:  "push",
@@ -79,7 +97,7 @@ var x64Mnemonics = map[X64Op]string{
 
 // x64Suffixed holds the operations whose AT&T mnemonic names their operand size
 var x64Suffixed = map[X64Op]bool{
-	X64MOV: true, X64LEA: true, X64ADD: true, X64SUB: true, X64IMUL: true, X64IDIV: true,
+	X64MOV: true, X64LEA: true, X64ADD: true, X64SUB: true, X64IMUL: true, X64IDIV: true, X64DIV: true,
 	X64NEG: true, X64XOR: true, X64CMP: true, X64TEST: true, X64PUSH: true, X64POP: true, X64XCHG: true,
 }
 
@@ -311,21 +329,29 @@ func (x64) move(e *emitter[X64Inst], m move) {
 }
 
 var x64SetOps = map[ssa.Cond]X64Op{
-	ssa.CondEQ: X64SETE,
-	ssa.CondNE: X64SETNE,
-	ssa.CondLT: X64SETL,
-	ssa.CondLE: X64SETLE,
-	ssa.CondGT: X64SETG,
-	ssa.CondGE: X64SETGE,
+	ssa.CondEQ:  X64SETE,
+	ssa.CondNE:  X64SETNE,
+	ssa.CondLT:  X64SETL,
+	ssa.CondLE:  X64SETLE,
+	ssa.CondGT:  X64SETG,
+	ssa.CondGE:  X64SETGE,
+	ssa.CondULT: X64SETB,
+	ssa.CondULE: X64SETBE,
+	ssa.CondUGT: X64SETA,
+	ssa.CondUGE: X64SETAE,
 }
 
 var x64Jumps = map[ssa.Cond]X64Op{
-	ssa.CondEQ: X64JE,
-	ssa.CondNE: X64JNE,
-	ssa.CondLT: X64JL,
-	ssa.CondLE: X64JLE,
-	ssa.CondGT: X64JG,
-	ssa.CondGE: X64JGE,
+	ssa.CondEQ:  X64JE,
+	ssa.CondNE:  X64JNE,
+	ssa.CondLT:  X64JL,
+	ssa.CondLE:  X64JLE,
+	ssa.CondGT:  X64JG,
+	ssa.CondGE:  X64JGE,
+	ssa.CondULT: X64JB,
+	ssa.CondULE: X64JBE,
+	ssa.CondUGT: X64JA,
+	ssa.CondUGE: X64JAE,
 }
 
 var x64BinaryOps = map[ssa.Op]X64Op{
@@ -362,6 +388,13 @@ func (x64) value(e *emitter[X64Inst], v *ssa.Value) error {
 		e.emit(
 			X64Inst{Op: X64SignExtendA, Size: size},
 			X64Inst{Op: X64IDIV, Size: size, Dst: toOperand(v.Args[1])},
+		)
+	case ssa.OpX64DIV:
+		// zero rdx before div divides rdx:rax, leaving the quotient in rax where v lives
+		rdx := x64Reg(target.RegD)
+		e.emit(
+			X64Inst{Op: X64XOR, Size: 4, Src: rdx, Dst: rdx},
+			X64Inst{Op: X64DIV, Size: size, Dst: toOperand(v.Args[1])},
 		)
 	case ssa.OpX64CMP:
 		// steal width from the things being compared

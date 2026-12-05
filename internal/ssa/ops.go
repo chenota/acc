@@ -46,6 +46,7 @@ const (
 	OpX64SUB
 	OpX64IMUL
 	OpX64IDIV // signed divide of Args[0] by Args[1]
+	OpX64DIV  // unsigned divide of Args[0] by Args[1]
 	OpX64NEG
 	OpX64XORconst // xor of Args[0] with the int64 in Value
 	OpX64CMP      // compares Args[0] with Args[1], leaving the outcome in the flags
@@ -67,6 +68,7 @@ const (
 	OpARM64SUB
 	OpARM64MUL
 	OpARM64SDIV // signed divide of Args[0] by Args[1]
+	OpARM64UDIV // unsigned divide of Args[0] by Args[1]
 	OpARM64NEG
 	OpARM64EORconst // xor of Args[0] with the int64 in Value
 	OpARM64CMP      // compares Args[0] with Args[1], leaving the outcome in the flags
@@ -104,6 +106,13 @@ type opInfo struct {
 var (
 	rax = target.NewMask(target.RegA)
 	rdx = target.NewMask(target.RegD)
+
+	// x64 divides take the dividend in rdx:rax and leave the quotient in rax and the remainder in rdx
+	divideRegs = regInfo{
+		inputs:   []target.Mask{rax, anyReg.Without(rax.Union(rdx))},
+		output:   rax,
+		clobbers: rdx,
+	}
 )
 
 var opcodeTable = [...]opInfo{
@@ -149,11 +158,8 @@ var opcodeTable = [...]opInfo{
 		idiv divides rdx:rax by the divisor (arbitrary register), and leaves the quotient in rax and the remainder in rdx.
 		In codegen, this makes it important to sign-extend rax into rdx before dividing.
 	*/
-	OpX64IDIV: {name: "X64IDIV", reg: regInfo{
-		inputs:   []target.Mask{rax, anyReg.Without(rax.Union(rdx))},
-		output:   rax,
-		clobbers: rdx,
-	}, clobberFlags: true},
+	OpX64IDIV:        {name: "X64IDIV", reg: divideRegs, clobberFlags: true},
+	OpX64DIV:         {name: "X64DIV", reg: divideRegs, clobberFlags: true},
 	OpX64NEG:         {name: "X64NEG", reg: regInfo{twoAddress: true}, clobberFlags: true},
 	OpX64XORconst:    {name: "X64XORconst", reg: regInfo{twoAddress: true}, clobberFlags: true},
 	OpX64CMP:         {name: "X64CMP"},
@@ -173,6 +179,7 @@ var opcodeTable = [...]opInfo{
 	OpARM64SUB:      {name: "ARM64SUB"},
 	OpARM64MUL:      {name: "ARM64MUL"},
 	OpARM64SDIV:     {name: "ARM64SDIV"},
+	OpARM64UDIV:     {name: "ARM64UDIV"},
 	OpARM64NEG:      {name: "ARM64NEG"},
 	OpARM64EORconst: {name: "ARM64EORconst"},
 	OpARM64CMP:      {name: "ARM64CMP"},

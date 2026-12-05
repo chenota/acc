@@ -385,12 +385,14 @@ func TestLower_ArithmeticBecomesMachineOp(t *testing.T) {
 		{"x64 subtract", target.X64SysV, `fun f (a int, b int) -> int { return a - b; }`, OpX64SUB},
 		{"x64 multiply", target.X64SysV, `fun f (a int, b int) -> int { return a * b; }`, OpX64IMUL},
 		{"x64 divide", target.X64SysV, `fun f (a int, b int) -> int { return a / b; }`, OpX64IDIV},
+		{"x64 unsigned divide", target.X64SysV, `fun f (a uint64, b uint64) -> uint64 { return a / b; }`, OpX64DIV},
 		{"x64 negate", target.X64SysV, `fun f (a int) -> int { return -a; }`, OpX64NEG},
 		{"x64 not", target.X64SysV, `fun f (a bool) -> bool { return !a; }`, OpX64XORconst},
 		{"arm64 add", target.ARM64AAPCS, `fun f (a int, b int) -> int { return a + b; }`, OpARM64ADD},
 		{"arm64 subtract", target.ARM64AAPCS, `fun f (a int, b int) -> int { return a - b; }`, OpARM64SUB},
 		{"arm64 multiply", target.ARM64AAPCS, `fun f (a int, b int) -> int { return a * b; }`, OpARM64MUL},
 		{"arm64 divide", target.ARM64AAPCS, `fun f (a int, b int) -> int { return a / b; }`, OpARM64SDIV},
+		{"arm64 unsigned divide", target.ARM64AAPCS, `fun f (a uint64, b uint64) -> uint64 { return a / b; }`, OpARM64UDIV},
 		{"arm64 negate", target.ARM64AAPCS, `fun f (a int) -> int { return -a; }`, OpARM64NEG},
 		{"arm64 not", target.ARM64AAPCS, `fun f (a bool) -> bool { return !a; }`, OpARM64EORconst},
 	}
@@ -420,12 +422,22 @@ func TestLower_ComparisonBecomesMachineOp(t *testing.T) {
 		{"x64 less equal", target.X64SysV, `fun f (a int, b int) -> bool { return a <= b; }`, OpX64SETcc, CondLE},
 		{"x64 greater", target.X64SysV, `fun f (a int, b int) -> bool { return a > b; }`, OpX64SETcc, CondGT},
 		{"x64 greater equal", target.X64SysV, `fun f (a int, b int) -> bool { return a >= b; }`, OpX64SETcc, CondGE},
+		{"x64 unsigned equal", target.X64SysV, `fun f (a uint64, b uint64) -> bool { return a == b; }`, OpX64SETcc, CondEQ},
+		{"x64 unsigned less", target.X64SysV, `fun f (a uint64, b uint64) -> bool { return a < b; }`, OpX64SETcc, CondULT},
+		{"x64 unsigned less equal", target.X64SysV, `fun f (a uint64, b uint64) -> bool { return a <= b; }`, OpX64SETcc, CondULE},
+		{"x64 unsigned greater", target.X64SysV, `fun f (a uint64, b uint64) -> bool { return a > b; }`, OpX64SETcc, CondUGT},
+		{"x64 unsigned greater equal", target.X64SysV, `fun f (a uint64, b uint64) -> bool { return a >= b; }`, OpX64SETcc, CondUGE},
 		{"arm64 equal", target.ARM64AAPCS, `fun f (a int, b int) -> bool { return a == b; }`, OpARM64CSET, CondEQ},
 		{"arm64 not equal", target.ARM64AAPCS, `fun f (a int, b int) -> bool { return a != b; }`, OpARM64CSET, CondNE},
 		{"arm64 less", target.ARM64AAPCS, `fun f (a int, b int) -> bool { return a < b; }`, OpARM64CSET, CondLT},
 		{"arm64 less equal", target.ARM64AAPCS, `fun f (a int, b int) -> bool { return a <= b; }`, OpARM64CSET, CondLE},
 		{"arm64 greater", target.ARM64AAPCS, `fun f (a int, b int) -> bool { return a > b; }`, OpARM64CSET, CondGT},
 		{"arm64 greater equal", target.ARM64AAPCS, `fun f (a int, b int) -> bool { return a >= b; }`, OpARM64CSET, CondGE},
+		{"arm64 unsigned equal", target.ARM64AAPCS, `fun f (a uint64, b uint64) -> bool { return a == b; }`, OpARM64CSET, CondEQ},
+		{"arm64 unsigned less", target.ARM64AAPCS, `fun f (a uint64, b uint64) -> bool { return a < b; }`, OpARM64CSET, CondULT},
+		{"arm64 unsigned less equal", target.ARM64AAPCS, `fun f (a uint64, b uint64) -> bool { return a <= b; }`, OpARM64CSET, CondULE},
+		{"arm64 unsigned greater", target.ARM64AAPCS, `fun f (a uint64, b uint64) -> bool { return a > b; }`, OpARM64CSET, CondUGT},
+		{"arm64 unsigned greater equal", target.ARM64AAPCS, `fun f (a uint64, b uint64) -> bool { return a >= b; }`, OpARM64CSET, CondUGE},
 	}
 
 	for _, tt := range tests {
@@ -758,10 +770,57 @@ func TestCond_Inverse(t *testing.T) {
 		{CondGE, CondLT},
 		{CondLE, CondGT},
 		{CondGT, CondLE},
+		{CondULT, CondUGE},
+		{CondUGE, CondULT},
+		{CondULE, CondUGT},
+		{CondUGT, CondULE},
 	}
 
 	for _, tt := range tests {
 		assert.Equal(t, tt.inverse, tt.cond.Inverse())
+	}
+}
+
+// TestCond_Unsigned covers each condition's reading on unsigned operands, which only orderings change
+func TestCond_Unsigned(t *testing.T) {
+	tests := []struct {
+		cond     Cond
+		unsigned Cond
+	}{
+		{CondEQ, CondEQ},
+		{CondNE, CondNE},
+		{CondLT, CondULT},
+		{CondLE, CondULE},
+		{CondGT, CondUGT},
+		{CondGE, CondUGE},
+	}
+
+	for _, tt := range tests {
+		assert.Equal(t, tt.unsigned, tt.cond.Unsigned())
+	}
+}
+
+// TestLower_UnsignedBranchJumpsOnUnsignedCond covers a branch on an unsigned comparison reading the compare's flags as
+// unsigned
+func TestLower_UnsignedBranchJumpsOnUnsignedCond(t *testing.T) {
+	tests := []struct {
+		name   string
+		target *target.Target
+		cmp    Op
+	}{
+		{"x64", target.X64SysV, OpX64CMP},
+		{"arm64", target.ARM64AAPCS, OpARM64CMP},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := requireFunc(t, requireBuildSSAFor(t, tt.target, `fun f (a uint64, b uint64) -> int { if a < b { 1 } else { 2 } }`), "f")
+
+			require.Equal(t, BlockIf, f.Entry.Kind)
+			assert.Equal(t, CondULT, f.Entry.Cond)
+			require.Len(t, f.Entry.Control, 1)
+			assert.Equal(t, tt.cmp, f.Entry.Control[0].Op)
+		})
 	}
 }
 

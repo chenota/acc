@@ -1,0 +1,11 @@
+fun less (a uint32, b uint32) -> bool {
+    a < b
+}
+
+fun pick (a uint64, b uint64) -> uint8 {
+    if a > b { 7 } else { 3 }
+}
+
+fun main () -> uint8 {
+    if less(1, 4294967295) { pick(18446744073709551615, 1) } else { 0 }
+}

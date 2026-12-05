@@ -26,6 +26,9 @@ func lowerValueX64(v *Value) {
 		v.Op = OpX64IMUL
 	case OpDivide:
 		v.Op = OpX64IDIV
+		if v.Type.IsUnsigned() {
+			v.Op = OpX64DIV
+		}
 	case OpNegate:
 		v.Op = OpX64NEG
 	case OpNot:

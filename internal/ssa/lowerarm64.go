@@ -17,6 +17,9 @@ func lowerValueARM64(v *Value) {
 		v.Op = OpARM64MUL
 	case OpDivide:
 		v.Op = OpARM64SDIV
+		if v.Type.IsUnsigned() {
+			v.Op = OpARM64UDIV
+		}
 	case OpNegate:
 		v.Op = OpARM64NEG
 	case OpNot:
