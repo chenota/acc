@@ -25,7 +25,7 @@ func lowerValueX64(v *Value) {
 	case OpMultiply:
 		v.Op = OpX64IMUL
 	case OpDivide:
-		// a narrow divide runs a word wide, so its operands have to fill the word
+		// widen narrow divides to 32 bits to support wrapping
 		x64ExtendNarrowArgs(v)
 		v.Op = OpX64IDIV
 		if v.Type.IsUnsigned() {
