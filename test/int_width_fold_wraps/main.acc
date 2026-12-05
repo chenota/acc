@@ -1,0 +1,4 @@
+fun main () -> int8 {
+    let x int8 = 127;
+    return x + 1;
+}

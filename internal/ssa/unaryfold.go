@@ -32,12 +32,12 @@ func unaryFold(f *Func) error {
 
 func evaluateUop(op Op, t *types.Type, sub any) (any, bool) {
 	switch {
-	case types.Equal(t, types.Int()):
+	case t.IsConcreteNumeric():
 		val := sub.(int64)
 
 		switch op {
 		case OpNegate:
-			return -val, true
+			return fitInt(t, -val), true
 		}
 	case types.Equal(t, types.Bool()):
 		val := sub.(bool)

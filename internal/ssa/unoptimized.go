@@ -1008,12 +1008,12 @@ func (b *builder) genIdent(expr *ir.Node) (*Value, error) {
 }
 
 func (b *builder) genInt(expr *ir.Node) (*Value, error) {
-	if types.Equal(expr.Type, types.Int()) {
-		v := b.targetFunc.appendValue(OpLiteral, types.Int(), b.currentBlock)
-		v.Value = expr.Val.(*big.Int).Int64()
-		return v, nil
+	if !expr.Type.IsConcreteNumeric() {
+		return nil, diagnostic.NewError(expr.Pos, "unknown integer type: %v", expr.Type)
 	}
-	return nil, diagnostic.NewError(expr.Pos, "unknown integer type: %v", expr.Type)
+	v := b.targetFunc.appendValue(OpLiteral, expr.Type, b.currentBlock)
+	v.Value = fitInt(expr.Type, lowBits(expr.Val.(*big.Int)))
+	return v, nil
 }
 
 func (b *builder) genBop(expr *ir.Node) (*Value, error) {

@@ -1,6 +1,10 @@
 package ssa
 
-import "github.com/chenota/acc/internal/types"
+import (
+	"cmp"
+
+	"github.com/chenota/acc/internal/types"
+)
 
 func quickFold(f *Func) error {
 	for v := range f.OrderedValues() {
@@ -36,34 +40,8 @@ func quickFold(f *Func) error {
 // evaluateBop applies op to two constant operands of type t
 func evaluateBop(op Op, t *types.Type, left, right any) (any, bool) {
 	switch {
-	case types.Equal(t, types.Int()):
-		leftVal := left.(int64)
-		rightVal := right.(int64)
-
-		switch op {
-		case OpAdd:
-			return leftVal + rightVal, true
-		case OpSubtract:
-			return leftVal - rightVal, true
-		case OpMultiply:
-			return leftVal * rightVal, true
-		case OpDivide:
-			if rightVal != 0 {
-				return leftVal / rightVal, true
-			}
-		case OpEqual:
-			return leftVal == rightVal, true
-		case OpNotEqual:
-			return leftVal != rightVal, true
-		case OpLess:
-			return leftVal < rightVal, true
-		case OpLessEqual:
-			return leftVal <= rightVal, true
-		case OpGreater:
-			return leftVal > rightVal, true
-		case OpGreaterEqual:
-			return leftVal >= rightVal, true
-		}
+	case t.IsConcreteNumeric():
+		return evaluateIntBop(op, t, left.(int64), right.(int64))
 	case types.Equal(t, types.Bool()):
 		leftVal := left.(bool)
 		rightVal := right.(bool)
@@ -74,6 +52,46 @@ func evaluateBop(op Op, t *types.Type, left, right any) (any, bool) {
 		case OpNotEqual:
 			return leftVal != rightVal, true
 		}
+	}
+
+	return nil, false
+}
+
+// evaluateIntBop applies op to two constants of the integer type t, wrapping arithmetic to t's width
+func evaluateIntBop(op Op, t *types.Type, left, right int64) (any, bool) {
+	order := cmp.Compare(left, right)
+	if t.IsUnsigned() {
+		order = cmp.Compare(uint64(left), uint64(right))
+	}
+
+	switch op {
+	case OpAdd:
+		return fitInt(t, left+right), true
+	case OpSubtract:
+		return fitInt(t, left-right), true
+	case OpMultiply:
+		return fitInt(t, left*right), true
+	case OpDivide:
+		switch {
+		case right == 0:
+			return nil, false
+		case t.IsUnsigned():
+			return fitInt(t, int64(uint64(left)/uint64(right))), true
+		default:
+			return fitInt(t, left/right), true
+		}
+	case OpEqual:
+		return order == 0, true
+	case OpNotEqual:
+		return order != 0, true
+	case OpLess:
+		return order < 0, true
+	case OpLessEqual:
+		return order <= 0, true
+	case OpGreater:
+		return order > 0, true
+	case OpGreaterEqual:
+		return order >= 0, true
 	}
 
 	return nil, false

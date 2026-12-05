@@ -1,0 +1,7 @@
+fun add (a uint8, b uint8) -> uint8 {
+    a + b
+}
+
+fun main () -> uint8 {
+    add(200, 100)
+}

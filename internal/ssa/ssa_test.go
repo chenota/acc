@@ -199,6 +199,96 @@ func TestGenSsa_BoolFoldsToLiteral(t *testing.T) {
 	}
 }
 
+// TestGenSsa_IntWidthFoldsToLiteral covers constants of every integer width folding at their own width and signedness
+func TestGenSsa_IntWidthFoldsToLiteral(t *testing.T) {
+	tests := []struct {
+		name string
+		src  string
+		typ  *types.Type
+		want any
+	}{
+		{
+			name: "narrow literal",
+			src:  `fun f () -> int8 { return 5; }`,
+			typ:  types.Int8(),
+			want: int64(5),
+		},
+		{
+			name: "unsigned literal with its top bit set",
+			src:  `fun f () -> uint32 { return 4294967295; }`,
+			typ:  types.Uint32(),
+			want: int64(4294967295),
+		},
+		{
+			// a uint64 keeps its bit pattern, which reads as -1 when every bit is set
+			name: "uint64 literal past the signed range",
+			src:  `fun f () -> uint64 { return 18446744073709551615; }`,
+			typ:  types.Uint64(),
+			want: int64(-1),
+		},
+		{
+			name: "signed addition wraps at its width",
+			src:  `fun f () -> int8 { let x int8 = 127; return x + 1; }`,
+			typ:  types.Int8(),
+			want: int64(-128),
+		},
+		{
+			name: "unsigned subtraction wraps below zero",
+			src:  `fun f () -> uint8 { let x uint8 = 0; return x - 1; }`,
+			typ:  types.Uint8(),
+			want: int64(255),
+		},
+		{
+			name: "multiplication wraps at its width",
+			src:  `fun f () -> int16 { let x int16 = 300; return x * 300; }`,
+			typ:  types.Int16(),
+			want: int64(24464),
+		},
+		{
+			// the smallest int8 has no positive counterpart, so dividing it by -1 comes back around to itself
+			name: "signed division wraps at its width",
+			src:  `fun f () -> int8 { let x int8 = -127; let y int8 = -1; return (x - 1) / y; }`,
+			typ:  types.Int8(),
+			want: int64(-128),
+		},
+		{
+			name: "uint64 division is unsigned",
+			src:  `fun f () -> uint64 { let x uint64 = 18446744073709551615; return x / 2; }`,
+			typ:  types.Uint64(),
+			want: int64(math.MaxInt64),
+		},
+		{
+			name: "narrow negation",
+			src:  `fun f () -> int8 { return -5; }`,
+			typ:  types.Int8(),
+			want: int64(-5),
+		},
+		{
+			name: "uint64 ordering is unsigned",
+			src:  `fun f () -> bool { let x uint64 = 18446744073709551615; return x > 1; }`,
+			typ:  types.Bool(),
+			want: true,
+		},
+		{
+			name: "narrow ordering is signed",
+			src:  `fun f () -> bool { let x int8 = -1; return x < 0; }`,
+			typ:  types.Bool(),
+			want: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := requireFunc(t, requireBuildSSA(t, tt.src), "f")
+
+			ret := requireReturned(t, requireOnlyBlock(t, f, BlockRet))
+			assert.Equal(t, OpX64MOVconst, ret.Op)
+			assert.True(t, types.Equal(tt.typ, ret.Type))
+			assert.Equal(t, tt.want, ret.Value)
+		})
+	}
+}
+
 func TestGenSsa_Comparison_ProducesBoolFromOperands(t *testing.T) {
 	tests := []struct {
 		name string

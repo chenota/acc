@@ -1,0 +1,4 @@
+fun main () -> uint8 {
+    let x uint64 = 18446744073709551615;
+    if x > 1 { 7 } else { 3 }
+}
