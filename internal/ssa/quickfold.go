@@ -42,7 +42,17 @@ func evaluateBop(op Op, t *types.Type, left, right any) (any, bool) {
 	switch {
 	case t.IsConcreteNumeric():
 		return evaluateIntBop(op, t, left.(int64), right.(int64))
-	case types.Equal(t, types.Bool()):
+	case t.IsPointer():
+		leftVal := left.(int64)
+		rightVal := right.(int64)
+
+		switch op {
+		case OpEqual:
+			return leftVal == rightVal, true
+		case OpNotEqual:
+			return leftVal != rightVal, true
+		}
+	case t.IsBool():
 		leftVal := left.(bool)
 		rightVal := right.(bool)
 

@@ -457,13 +457,12 @@ func (b *builder) genBoxAddr(expr *ir.Node, sym *ir.Sym) (*Value, error) {
 	return nil, diagnostic.NewError(expr.Pos, "no storage for captured variable: %s", sym.Name)
 }
 
-// genNil lowers nil to a zero occupying a whole pointer, so it needs no operator of its own.
 func (b *builder) genNil(expr *ir.Node) (*Value, error) {
 	if !expr.Type.IsPointer() {
 		return nil, diagnostic.NewError(expr.Pos, "unknown nil type: %v", expr.Type)
 	}
 
-	return b.genZero(types.Int64()), nil
+	return b.genZero(expr.Type), nil
 }
 
 // genPlace returns an addressable bucket for expr

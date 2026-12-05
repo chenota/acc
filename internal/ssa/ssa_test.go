@@ -170,6 +170,16 @@ func TestGenSsa_BoolFoldsToLiteral(t *testing.T) {
 			want: true,
 		},
 		{
+			name: "nil equality",
+			src:  `fun f () -> bool { let p *int = nil; return p == nil; }`,
+			want: true,
+		},
+		{
+			name: "nil inequality",
+			src:  `fun f () -> bool { let p *int = nil; return p != nil; }`,
+			want: false,
+		},
+		{
 			name: "not",
 			src:  `fun f () -> bool { return !true; }`,
 			want: false,
@@ -1647,9 +1657,9 @@ func TestUnoptimized_Nil(t *testing.T) {
 	literals := findValues(callee.Entry.Values, OpX64MOVconst)
 	require.Len(t, literals, 1)
 
-	// nil is an ordinary zero literal, widened to fill a whole pointer
+	// nil is an ordinary zero literal of the pointer it stands for
 	assert.Equal(t, int64(0), literals[0].Value)
-	assert.True(t, types.Equal(types.Int64(), literals[0].Type))
+	assert.True(t, types.Equal(types.Pointer(types.Int()), literals[0].Type))
 }
 
 func TestHeapify_CalledClosureEnvironmentStaysOnFrame(t *testing.T) {

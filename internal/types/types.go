@@ -230,6 +230,14 @@ func (t *Type) IsPointer() bool {
 	return t.kind == KPointer
 }
 
+func (t *Type) IsBool() bool {
+	if t == nil {
+		return false
+	}
+
+	return t.kind == KBool
+}
+
 func (t *Type) Params() []*Type {
 	if t == nil {
 		return nil
