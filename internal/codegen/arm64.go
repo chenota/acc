@@ -24,6 +24,10 @@ const (
 	ARM64SDIV
 	ARM64UDIV
 	ARM64NEG
+	ARM64SXTB // sign-extends a byte
+	ARM64SXTH // sign-extends a halfword
+	ARM64UXTB // zero-extends a byte
+	ARM64UXTH // zero-extends a halfword
 	ARM64EOR
 	ARM64ADRP // the 4KB page an address lies in
 	ARM64CMP
@@ -53,6 +57,10 @@ var arm64Mnemonics = map[ARM64Op]string{
 	ARM64SDIV: "sdiv",
 	ARM64UDIV: "udiv",
 	ARM64NEG:  "neg",
+	ARM64SXTB: "sxtb",
+	ARM64SXTH: "sxth",
+	ARM64UXTB: "uxtb",
+	ARM64UXTH: "uxth",
 	ARM64EOR:  "eor",
 	ARM64ADRP: "adrp",
 	ARM64CMP:  "cmp",
@@ -133,6 +141,7 @@ const (
 type ARM64Operand struct {
 	Kind   ARM64OperandKind
 	Reg    target.Register
+	Size   int // a register's width, when it differs from its instruction's
 	Imm    int64
 	Shift  int
 	Offset int
@@ -171,6 +180,9 @@ func (i ARM64Inst) mnemonic() string {
 func (o ARM64Operand) text(size int) string {
 	switch o.Kind {
 	case ARM64Reg:
+		if o.Size != 0 {
+			size = o.Size
+		}
 		return arm64RegName(o.Reg, size)
 	case ARM64Imm:
 		if o.Shift != 0 {
@@ -397,6 +409,13 @@ var arm64BinaryOps = map[ssa.Op]ARM64Op{
 	ssa.OpARM64UDIV: ARM64UDIV,
 }
 
+var arm64Extensions = map[ssa.Op]ARM64Op{
+	ssa.OpARM64SXTB: ARM64SXTB,
+	ssa.OpARM64SXTH: ARM64SXTH,
+	ssa.OpARM64UXTB: ARM64UXTB,
+	ssa.OpARM64UXTH: ARM64UXTH,
+}
+
 var arm64Conds = map[ssa.Cond]ARM64CondCode{
 	ssa.CondEQ:  ARM64EQ,
 	ssa.CondNE:  ARM64NE,
@@ -435,6 +454,11 @@ func (arm64) value(e *emitter[ARM64Inst], v *ssa.Value) error {
 		e.emit(ARM64Inst{Op: arm64BinaryOps[v.Op], Size: arm64RegSize(size), Args: [3]ARM64Operand{arm64Reg(v.Loc.Reg), arm64Reg(v.Args[0].Loc.Reg), arm64Reg(v.Args[1].Loc.Reg)}})
 	case ssa.OpARM64NEG:
 		e.emit(ARM64Inst{Op: ARM64NEG, Size: arm64RegSize(size), Args: [3]ARM64Operand{arm64Reg(v.Loc.Reg), arm64Reg(v.Args[0].Loc.Reg)}})
+	case ssa.OpARM64SXTB, ssa.OpARM64SXTH, ssa.OpARM64UXTB, ssa.OpARM64UXTH:
+		// the source register is named at its own width, which is never wider than a word
+		src := arm64Reg(v.Args[0].Loc.Reg)
+		src.Size = arm64RegSize(v.Args[0].Type.Size())
+		e.emit(ARM64Inst{Op: arm64Extensions[v.Op], Size: arm64RegSize(size), Args: [3]ARM64Operand{arm64Reg(v.Loc.Reg), src}})
 	case ssa.OpARM64CMP:
 		// steal size from the things being compared
 		e.emit(ARM64Inst{Op: ARM64CMP, Size: arm64RegSize(v.Args[0].Type.Size()), Args: [3]ARM64Operand{arm64Reg(v.Args[0].Loc.Reg), arm64Reg(v.Args[1].Loc.Reg)}})

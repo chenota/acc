@@ -1,0 +1,19 @@
+fun add (a uint8, b uint8) -> uint8 {
+    a + b
+}
+
+fun sub (a uint8, b uint8) -> uint8 {
+    a - b
+}
+
+fun div (a uint8, b uint8) -> uint8 {
+    a / b
+}
+
+fun main () -> uint8 {
+    if sub(0, 1) == 255 {
+        if div(add(200, 100), 4) == 11 { 9 } else { 2 }
+    } else {
+        1
+    }
+}

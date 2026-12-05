@@ -1,0 +1,11 @@
+fun mul16 (a int16, b int16) -> int16 {
+    a * b
+}
+
+fun mul8 (a uint8, b uint8) -> uint8 {
+    a * b
+}
+
+fun main () -> uint8 {
+    if mul16(300, 300) == 24464 { mul8(16, 17) } else { 1 }
+}

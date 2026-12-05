@@ -48,6 +48,8 @@ const (
 	OpX64IDIV // signed divide of Args[0] by Args[1]
 	OpX64DIV  // unsigned divide of Args[0] by Args[1]
 	OpX64NEG
+	OpX64MOVSX    // Args[0] sign-extended to v's width
+	OpX64MOVZX    // Args[0] zero-extended to v's width
 	OpX64XORconst // xor of Args[0] with the int64 in Value
 	OpX64CMP      // compares Args[0] with Args[1], leaving the outcome in the flags
 	OpX64SETcc    // true when the flags in Args[0] satisfy the Cond in Value
@@ -70,6 +72,10 @@ const (
 	OpARM64SDIV // signed divide of Args[0] by Args[1]
 	OpARM64UDIV // unsigned divide of Args[0] by Args[1]
 	OpARM64NEG
+	OpARM64SXTB     // the byte in Args[0] sign-extended to v's width
+	OpARM64SXTH     // the halfword in Args[0] sign-extended to v's width
+	OpARM64UXTB     // the byte in Args[0] zero-extended to v's width
+	OpARM64UXTH     // the halfword in Args[0] zero-extended to v's width
 	OpARM64EORconst // xor of Args[0] with the int64 in Value
 	OpARM64CMP      // compares Args[0] with Args[1], leaving the outcome in the flags
 	OpARM64CSET     // true when the flags in Args[0] satisfy the Cond in Value
@@ -161,6 +167,8 @@ var opcodeTable = [...]opInfo{
 	OpX64IDIV:        {name: "X64IDIV", reg: divideRegs, clobberFlags: true},
 	OpX64DIV:         {name: "X64DIV", reg: divideRegs, clobberFlags: true},
 	OpX64NEG:         {name: "X64NEG", reg: regInfo{twoAddress: true}, clobberFlags: true},
+	OpX64MOVSX:       {name: "X64MOVSX"},
+	OpX64MOVZX:       {name: "X64MOVZX"},
 	OpX64XORconst:    {name: "X64XORconst", reg: regInfo{twoAddress: true}, clobberFlags: true},
 	OpX64CMP:         {name: "X64CMP"},
 	OpX64SETcc:       {name: "X64SETcc"},
@@ -181,6 +189,10 @@ var opcodeTable = [...]opInfo{
 	OpARM64SDIV:     {name: "ARM64SDIV"},
 	OpARM64UDIV:     {name: "ARM64UDIV"},
 	OpARM64NEG:      {name: "ARM64NEG"},
+	OpARM64SXTB:     {name: "ARM64SXTB"},
+	OpARM64SXTH:     {name: "ARM64SXTH"},
+	OpARM64UXTB:     {name: "ARM64UXTB"},
+	OpARM64UXTH:     {name: "ARM64UXTH"},
 	OpARM64EORconst: {name: "ARM64EORconst"},
 	OpARM64CMP:      {name: "ARM64CMP"},
 	OpARM64CSET:     {name: "ARM64CSET"},

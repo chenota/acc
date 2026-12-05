@@ -25,6 +25,8 @@ func lowerValueX64(v *Value) {
 	case OpMultiply:
 		v.Op = OpX64IMUL
 	case OpDivide:
+		// a narrow divide runs a word wide, so its operands have to fill the word
+		x64ExtendNarrowArgs(v)
 		v.Op = OpX64IDIV
 		if v.Type.IsUnsigned() {
 			v.Op = OpX64DIV
@@ -54,5 +56,23 @@ func lowerValueX64(v *Value) {
 		v.Op = OpX64CALLclosure
 	case OpTermiante:
 		v.Op = OpX64UD2
+	}
+}
+
+// x64ExtendNarrowArgs widens each of v's integer operands narrower than a long to a long by its signedness
+func x64ExtendNarrowArgs(v *Value) {
+	for i, arg := range v.Args {
+		if !arg.Type.IsConcreteNumeric() || arg.Type.Size() >= 4 {
+			continue
+		}
+
+		op, t := OpX64MOVSX, types.Int32()
+		if arg.Type.IsUnsigned() {
+			op, t = OpX64MOVZX, types.Uint32()
+		}
+
+		ext := v.Block.Func.insertValueBefore(v, op, t, v.Block)
+		ext.setArgs(arg)
+		v.setArg(i, ext)
 	}
 }

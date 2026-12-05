@@ -13,7 +13,9 @@ import (
 type X64Op int
 
 const (
-	X64MOV X64Op = iota
+	X64MOV   X64Op = iota
+	X64MOVSX       // sign-extends Src into the wider Dst
+	X64MOVZX       // zero-extends Src into the wider Dst
 	X64LEA
 	X64ADD
 	X64SUB
@@ -101,7 +103,7 @@ var x64Suffixed = map[X64Op]bool{
 	X64NEG: true, X64XOR: true, X64CMP: true, X64TEST: true, X64PUSH: true, X64POP: true, X64XCHG: true,
 }
 
-// X64Inst is one x86-64 instruction, whose register operands are all Size bytes wide.
+// X64Inst is one x86-64 instruction, whose register operands are Size bytes wide unless they give a width of their own.
 type X64Inst struct {
 	Op   X64Op
 	Size int
@@ -124,6 +126,7 @@ const (
 type X64Operand struct {
 	Kind   X64OperandKind
 	Reg    target.Register
+	Size   int // a register's width, when it differs from its instruction's
 	Imm    int64
 	Offset int
 	Sym    string
@@ -150,6 +153,13 @@ func (i X64Inst) mnemonic() string {
 		}
 		return "cdq"
 	}
+	switch i.Op {
+	case X64MOVSX:
+		// AT&T names both widths of an extending move
+		return "movs" + x64SizeSuffix(i.Src.Size) + x64SizeSuffix(i.Size)
+	case X64MOVZX:
+		return "movz" + x64SizeSuffix(i.Src.Size) + x64SizeSuffix(i.Size)
+	}
 	m := x64Mnemonics[i.Op]
 	if x64Suffixed[i.Op] {
 		m += x64SizeSuffix(i.Size)
@@ -173,6 +183,9 @@ func x64SizeSuffix(size int) string {
 func (o X64Operand) text(size int) string {
 	switch o.Kind {
 	case X64Reg:
+		if o.Size != 0 {
+			size = o.Size
+		}
 		return x64RegName(o.Reg, size)
 	case X64Imm:
 		return "$" + strconv.FormatInt(o.Imm, 10)
@@ -354,6 +367,11 @@ var x64Jumps = map[ssa.Cond]X64Op{
 	ssa.CondUGE: X64JAE,
 }
 
+var x64Extensions = map[ssa.Op]X64Op{
+	ssa.OpX64MOVSX: X64MOVSX,
+	ssa.OpX64MOVZX: X64MOVZX,
+}
+
 var x64BinaryOps = map[ssa.Op]X64Op{
 	ssa.OpX64ADD:  X64ADD,
 	ssa.OpX64SUB:  X64SUB,
@@ -379,23 +397,35 @@ func (x64) value(e *emitter[X64Inst], v *ssa.Value) error {
 	case ssa.OpX64MOVload:
 		e.emit(X64Inst{Op: X64MOV, Size: size, Src: indirect(v.Args[0], v.Offset), Dst: toOperand(v)})
 	case ssa.OpX64ADD, ssa.OpX64SUB, ssa.OpX64IMUL:
+		if v.Op == ssa.OpX64IMUL {
+			// imul has no two-operand byte form, and a wider product has the same low bytes
+			size = max(size, 4)
+		}
 		e.emit(
 			X64Inst{Op: X64MOV, Size: size, Src: toOperand(v.Args[0]), Dst: toOperand(v)},
 			X64Inst{Op: x64BinaryOps[v.Op], Size: size, Src: toOperand(v.Args[1]), Dst: toOperand(v)},
 		)
 	case ssa.OpX64IDIV:
+		// steal width from the things being divided, which can be wider than the quotient
+		size = v.Args[1].Type.Size()
 		// sign-extend the dividend into rdx before idiv divides rdx:rax, leaving the quotient in rax where v lives
 		e.emit(
 			X64Inst{Op: X64SignExtendA, Size: size},
 			X64Inst{Op: X64IDIV, Size: size, Dst: toOperand(v.Args[1])},
 		)
 	case ssa.OpX64DIV:
+		size = v.Args[1].Type.Size()
 		// zero rdx before div divides rdx:rax, leaving the quotient in rax where v lives
 		rdx := x64Reg(target.RegD)
 		e.emit(
 			X64Inst{Op: X64XOR, Size: 4, Src: rdx, Dst: rdx},
 			X64Inst{Op: X64DIV, Size: size, Dst: toOperand(v.Args[1])},
 		)
+	case ssa.OpX64MOVSX, ssa.OpX64MOVZX:
+		// the source keeps its own width, which the move names alongside the one it widens to
+		src := toOperand(v.Args[0])
+		src.Size = v.Args[0].Type.Size()
+		e.emit(X64Inst{Op: x64Extensions[v.Op], Size: size, Src: src, Dst: toOperand(v)})
 	case ssa.OpX64CMP:
 		// steal width from the things being compared
 		e.emit(X64Inst{Op: X64CMP, Size: v.Args[0].Type.Size(), Src: toOperand(v.Args[1]), Dst: toOperand(v.Args[0])})

@@ -800,6 +800,111 @@ func TestCond_Unsigned(t *testing.T) {
 	}
 }
 
+// TestLower_NarrowDivideExtendsItsOperands covers a divide narrower than a word dividing its operands extended to a
+// word by their signedness
+func TestLower_NarrowDivideExtendsItsOperands(t *testing.T) {
+	tests := []struct {
+		name   string
+		target *target.Target
+		src    string
+		div    Op
+		ext    Op
+		typ    *types.Type
+	}{
+		{"x64 signed", target.X64SysV, `fun f (a int8, b int8) -> int8 { a / b }`, OpX64IDIV, OpX64MOVSX, types.Int32()},
+		{"x64 unsigned", target.X64SysV, `fun f (a uint16, b uint16) -> uint16 { a / b }`, OpX64DIV, OpX64MOVZX, types.Uint32()},
+		{"arm64 signed", target.ARM64AAPCS, `fun f (a int16, b int16) -> int16 { a / b }`, OpARM64SDIV, OpARM64SXTH, types.Int32()},
+		{"arm64 unsigned", target.ARM64AAPCS, `fun f (a uint8, b uint8) -> uint8 { a / b }`, OpARM64UDIV, OpARM64UXTB, types.Uint32()},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			div := requireDivide(t, requireFunc(t, requireBuildSSAFor(t, tt.target, tt.src), "f"), tt.div)
+			require.Len(t, div.Args, 2)
+
+			dividend := throughCopies(div.Args[0])
+			assert.Equal(t, tt.ext, dividend.Op)
+			assert.True(t, types.Equal(tt.typ, dividend.Type))
+			require.Len(t, dividend.Args, 1)
+			assert.Equal(t, 0, throughCopies(dividend.Args[0]).Value, "the dividend extends the first parameter")
+
+			divisor := throughCopies(div.Args[1])
+			assert.Equal(t, tt.ext, divisor.Op)
+			assert.True(t, types.Equal(tt.typ, divisor.Type))
+			require.Len(t, divisor.Args, 1)
+			assert.Equal(t, 1, throughCopies(divisor.Args[0]).Value, "the divisor extends the second parameter")
+		})
+	}
+}
+
+// TestLower_ARM64NarrowComparisonExtendsItsOperands covers an arm64 comparison narrower than a word comparing its
+// operands extended to a word by their signedness
+func TestLower_ARM64NarrowComparisonExtendsItsOperands(t *testing.T) {
+	tests := []struct {
+		name string
+		src  string
+		ext  Op
+		typ  *types.Type
+		cond Cond
+	}{
+		{"signed byte", `fun f (a int8, b int8) -> bool { a < b }`, OpARM64SXTB, types.Int32(), CondLT},
+		{"signed halfword", `fun f (a int16, b int16) -> bool { a < b }`, OpARM64SXTH, types.Int32(), CondLT},
+		{"unsigned byte", `fun f (a uint8, b uint8) -> bool { a < b }`, OpARM64UXTB, types.Uint32(), CondULT},
+		{"unsigned halfword", `fun f (a uint16, b uint16) -> bool { a < b }`, OpARM64UXTH, types.Uint32(), CondULT},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := requireFunc(t, requireBuildSSAFor(t, target.ARM64AAPCS, tt.src), "f")
+
+			set := throughCopies(requireReturned(t, f.Entry))
+			assert.Equal(t, tt.cond, set.Cond(), "extending keeps the operands' signedness")
+			require.Len(t, set.Args, 1)
+			cmp := set.Args[0]
+			require.Len(t, cmp.Args, 2)
+
+			left := throughCopies(cmp.Args[0])
+			assert.Equal(t, tt.ext, left.Op)
+			assert.True(t, types.Equal(tt.typ, left.Type))
+			require.Len(t, left.Args, 1)
+			assert.Equal(t, 0, throughCopies(left.Args[0]).Value, "the left operand extends the first parameter")
+
+			right := throughCopies(cmp.Args[1])
+			assert.Equal(t, tt.ext, right.Op)
+			assert.True(t, types.Equal(tt.typ, right.Type))
+			require.Len(t, right.Args, 1)
+			assert.Equal(t, 1, throughCopies(right.Args[0]).Value, "the right operand extends the second parameter")
+		})
+	}
+}
+
+// TestLower_ComparisonComparesOperandsUnextended covers comparisons that already compare their operands at their own
+// width, which take them as they are
+func TestLower_ComparisonComparesOperandsUnextended(t *testing.T) {
+	tests := []struct {
+		name   string
+		target *target.Target
+		src    string
+	}{
+		{"x64 narrow", target.X64SysV, `fun f (a int8, b int8) -> bool { a < b }`},
+		{"arm64 word", target.ARM64AAPCS, `fun f (a int32, b int32) -> bool { a < b }`},
+		{"arm64 bool", target.ARM64AAPCS, `fun f (a bool, b bool) -> bool { a != b }`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := requireFunc(t, requireBuildSSAFor(t, tt.target, tt.src), "f")
+
+			set := throughCopies(requireReturned(t, f.Entry))
+			require.Len(t, set.Args, 1)
+			cmp := set.Args[0]
+			require.Len(t, cmp.Args, 2)
+			assert.Equal(t, OpParam, throughCopies(cmp.Args[0]).Op)
+			assert.Equal(t, OpParam, throughCopies(cmp.Args[1]).Op)
+		})
+	}
+}
+
 // TestLower_UnsignedBranchJumpsOnUnsignedCond covers a branch on an unsigned comparison reading the compare's flags as
 // unsigned
 func TestLower_UnsignedBranchJumpsOnUnsignedCond(t *testing.T) {

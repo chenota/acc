@@ -360,6 +360,41 @@ func TestCodegen_UnsignedDivide_ZeroesHighHalf(t *testing.T) {
 	assert.Empty(t, withMnemonic(asm, "idivq"))
 }
 
+func TestCodegen_NarrowMultiply_MultipliesLongs(t *testing.T) {
+	asm := requireGeneratesAssembly(t, `
+		fun mul (a int8, b int8) -> int8 { a * b }
+		fun main () -> int { return 0; }
+	`)
+
+	// imul has no two-operand byte form, and the low byte of a long product is the same
+	assert.Regexp(t, `^imull %\w+, %\w+$`, requireOnly(t, asm, "imull"))
+	assert.Empty(t, withMnemonic(asm, "imulb"))
+}
+
+func TestCodegen_NarrowDivide_ExtendsIntoALongDivide(t *testing.T) {
+	tests := []struct {
+		name   string
+		src    string
+		extend string
+		div    string
+	}{
+		{name: "signed", src: `fun div (a int8, b int8) -> int8 { a / b }`, extend: "movsbl", div: "idivl"},
+		{name: "unsigned", src: `fun div (a uint16, b uint16) -> uint16 { a / b }`, extend: "movzwl", div: "divl"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			asm := requireGeneratesAssembly(t, tt.src+` fun main () -> int { return 0; }`)
+
+			// both the dividend and the divisor fill a long before a long divide
+			div := requireOnly(t, asm, tt.div)
+			extends := withMnemonic(asm, tt.extend)
+			require.Len(t, extends, 2)
+			assertContainsSeq(t, asm, extends[0], extends[1], div)
+		})
+	}
+}
+
 func TestCodegen_Jumps_TargetLabelsDefinedOnce(t *testing.T) {
 	asm := requireGeneratesAssembly(t, `
 		fun f (n int) -> int { if n < 0 { return 1; }; if n == 0 { 2 } elif n == 1 { 3 } else { 4 } }
@@ -477,6 +512,51 @@ func TestCodegen_ARM64_UnsignedDivide(t *testing.T) {
 	div := requireOnly(t, asm, "udiv")
 	assert.Regexp(t, `^udiv x\d+, x0, x\d+$`, div, "the dividend is the first source")
 	assert.Empty(t, withMnemonic(asm, "sdiv"))
+}
+
+func TestCodegen_ARM64_NarrowDivide_ExtendsItsOperands(t *testing.T) {
+	tests := []struct {
+		name   string
+		src    string
+		extend string
+		div    string
+	}{
+		{name: "signed", src: `fun div (a int8, b int8) -> int8 { a / b }`, extend: "sxtb", div: "sdiv"},
+		{name: "unsigned", src: `fun div (a uint8, b uint8) -> uint8 { a / b }`, extend: "uxtb", div: "udiv"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			asm := requireGeneratesARM64(t, tt.src+` fun main () -> int { return 0; }`)
+
+			// the dividend arrives in w0 and fills it before the divide reads it
+			div := requireOnly(t, asm, tt.div)
+			assert.Regexp(t, `^`+tt.div+` w\d+, w0, w\d+$`, div)
+			assertContainsSeq(t, asm, tt.extend+" w0, w0", div)
+		})
+	}
+}
+
+func TestCodegen_ARM64_NarrowComparison_ExtendsItsOperands(t *testing.T) {
+	tests := []struct {
+		name   string
+		src    string
+		extend string
+		cset   string
+	}{
+		{name: "signed", src: `fun f (a int16, b int16) -> bool { a < b }`, extend: "sxth", cset: "cset w0, lt"},
+		{name: "unsigned", src: `fun f (a uint8, b uint8) -> bool { a < b }`, extend: "uxtb", cset: "cset w0, lo"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			asm := requireGeneratesARM64(t, tt.src+` fun main () -> int { return 0; }`)
+
+			// each operand fills its word where it arrived before the word compare
+			assertContainsSeq(t, asm, tt.extend+" w0, w0", "cmp w0, w1", tt.cset)
+			assertContainsSeq(t, asm, tt.extend+" w1, w1", "cmp w0, w1", tt.cset)
+		})
+	}
 }
 
 func TestCodegen_ARM64_Call_BranchesWithLink(t *testing.T) {
@@ -709,6 +789,10 @@ func TestX64Inst_String(t *testing.T) {
 		{name: "setcc has no suffix", inst: X64Inst{Op: X64SETL, Size: 1, Dst: x64Reg(target.RegD)}, want: "setl %dl"},
 		{name: "sign extend long", inst: X64Inst{Op: X64SignExtendA, Size: 4}, want: "cdq"},
 		{name: "sign extend quad", inst: X64Inst{Op: X64SignExtendA, Size: 8}, want: "cqo"},
+		{name: "register with its own width", inst: X64Inst{Op: X64MOV, Size: 8, Src: X64Operand{Kind: X64Reg, Reg: target.RegSI, Size: 4}, Dst: x64Reg(target.RegA)}, want: "movq %esi, %rax"},
+		{name: "sign-extending move names both widths", inst: X64Inst{Op: X64MOVSX, Size: 4, Src: X64Operand{Kind: X64Reg, Reg: target.RegSI, Size: 1}, Dst: x64Reg(target.RegA)}, want: "movsbl %sil, %eax"},
+		{name: "sign-extending move of a long", inst: X64Inst{Op: X64MOVSX, Size: 8, Src: X64Operand{Kind: X64Reg, Reg: target.Reg8, Size: 4}, Dst: x64Reg(target.RegC)}, want: "movslq %r8d, %rcx"},
+		{name: "zero-extending move names both widths", inst: X64Inst{Op: X64MOVZX, Size: 8, Src: X64Operand{Kind: X64Reg, Reg: target.RegDI, Size: 2}, Dst: x64Reg(target.Reg9)}, want: "movzwq %di, %r9"},
 		{name: "jump to label", inst: X64Inst{Op: X64JMP, Dst: x64Sym(".Lmain.ret")}, want: "jmp .Lmain.ret"},
 		{name: "conditional jump", inst: X64Inst{Op: X64JGE, Dst: x64Sym(".Lf.2")}, want: "jge .Lf.2"},
 		{name: "indirect call", inst: X64Inst{Op: X64CALL, Dst: X64Operand{Kind: X64Indirect, Reg: target.Reg11}}, want: "call *%r11"},
@@ -738,6 +822,9 @@ func TestARM64Inst_String(t *testing.T) {
 		{name: "post-index", inst: ARM64Inst{Op: ARM64LDP, Size: 8, Args: [3]ARM64Operand{arm64Reg(target.RegX29), arm64Reg(target.RegX30), {Kind: ARM64PostIdx, Reg: target.RegXSP, Offset: 16}}}, want: "ldp x29, x30, [sp], #16"},
 		{name: "branch to label", inst: ARM64Inst{Op: ARM64B, Args: [3]ARM64Operand{arm64Sym(".Lmain.ret")}}, want: "b .Lmain.ret"},
 		{name: "three registers", inst: ARM64Inst{Op: ARM64SDIV, Size: 4, Args: [3]ARM64Operand{arm64Reg(target.RegX2), arm64Reg(target.RegX0), arm64Reg(target.RegX1)}}, want: "sdiv w2, w0, w1"},
+		{name: "byte sign extension", inst: ARM64Inst{Op: ARM64SXTB, Size: 4, Args: [3]ARM64Operand{arm64Reg(target.RegX2), arm64Reg(target.RegX0)}}, want: "sxtb w2, w0"},
+		{name: "register with its own width", inst: ARM64Inst{Op: ARM64SXTH, Size: 8, Args: [3]ARM64Operand{arm64Reg(target.RegX2), {Kind: ARM64Reg, Reg: target.RegX0, Size: 4}}}, want: "sxth x2, w0"},
+		{name: "halfword zero extension", inst: ARM64Inst{Op: ARM64UXTH, Size: 4, Args: [3]ARM64Operand{arm64Reg(target.RegX4), arm64Reg(target.RegX4)}}, want: "uxth w4, w4"},
 		{name: "trap", inst: ARM64Inst{Op: ARM64BRK, Args: [3]ARM64Operand{arm64Imm(0)}}, want: "brk #0"},
 		{name: "condition", inst: ARM64Inst{Op: ARM64CSET, Size: 4, Args: [3]ARM64Operand{arm64Reg(target.RegX5), arm64Cond(ARM64GE)}}, want: "cset w5, ge"},
 		{name: "conditional branch", inst: ARM64Inst{Op: ARM64Bcc, Args: [3]ARM64Operand{arm64Cond(ARM64LE), arm64Sym(".Lf.2")}}, want: "b.le .Lf.2"},

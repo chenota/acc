@@ -1,0 +1,23 @@
+fun add (a int8, b int8) -> int8 {
+    a + b
+}
+
+fun div (a int8, b int8) -> int8 {
+    a / b
+}
+
+fun dec (a int8) -> int8 {
+    a - 1
+}
+
+fun main () -> uint8 {
+    if add(100, 100) < 0 {
+        if div(add(100, 100), 7) == -8 {
+            if div(dec(-127), -1) == dec(-127) { 9 } else { 3 }
+        } else {
+            2
+        }
+    } else {
+        1
+    }
+}
