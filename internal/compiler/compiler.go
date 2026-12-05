@@ -10,6 +10,7 @@ import (
 	"github.com/chenota/acc/internal/parser"
 	"github.com/chenota/acc/internal/semantic"
 	"github.com/chenota/acc/internal/ssa"
+	"github.com/chenota/acc/internal/types"
 )
 
 // Compile is the top-level function of the acc compiler.
@@ -22,6 +23,10 @@ func Compile(r FileDetail, w io.Writer, opts ...Option) error {
 	}
 
 	if err := buildcfg.Resolve(config.target); err != nil {
+		return err
+	}
+
+	if err := types.ResolveWidths(); err != nil {
 		return err
 	}
 

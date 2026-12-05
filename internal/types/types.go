@@ -4,6 +4,9 @@ import (
 	"fmt"
 	"iter"
 	"strings"
+
+	"github.com/chenota/acc/internal/buildcfg"
+	"github.com/chenota/acc/internal/target"
 )
 
 type Kind int
@@ -28,6 +31,22 @@ const (
 	KUint64
 	KInt32
 )
+
+var (
+	IntSize     = 8
+	PointerSize = 8
+)
+
+func ResolveWidths() error {
+	tgt, err := target.For(buildcfg.TargetArch(), buildcfg.TargetOS())
+	if err != nil {
+		return err
+	}
+
+	IntSize = tgt.IntSize
+	PointerSize = tgt.PointerSize
+	return nil
+}
 
 // code pointer, environment pointer
 var funcLayout = Tuple([]*Type{UnitPointer(), UnitPointer()})
@@ -368,8 +387,12 @@ func (t *Type) Size() int {
 		return 2
 	case KInt32, KUint32:
 		return 4
-	case KInt, KInt64, KUint64:
+	case KInt64, KUint64:
 		return 8
+	case KInt:
+		return IntSize
+	case KPointer:
+		return PointerSize
 	case KTuple:
 		var size int
 		for _, elem := range t.params {
@@ -392,8 +415,12 @@ func (t *Type) Align() int {
 		return 2
 	case KInt32, KUint32:
 		return 4
-	case KInt, KInt64, KUint64:
+	case KInt64, KUint64:
 		return 8
+	case KInt:
+		return IntSize
+	case KPointer:
+		return PointerSize
 	case KTuple:
 		align := 1
 		for _, elem := range t.params {

@@ -38,4 +38,7 @@ var X64SysV = &Target{
 
 	FrameRecordSize:  16,
 	StackArgSlotSize: 8,
+
+	IntSize:     8,
+	PointerSize: 8,
 }

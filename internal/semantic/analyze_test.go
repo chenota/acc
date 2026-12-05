@@ -1662,6 +1662,34 @@ func TestAnalyze_Loop_MissingReturn(t *testing.T) {
 }
 
 // mustAnalyze parses and analyzes src, returning every function in the program, lifted lambdas included.
+// TestAnalyze_IntLiteralRangeFollowsIntSize covers int literals being checked against the width of int on the target
+func TestAnalyze_IntLiteralRangeFollowsIntSize(t *testing.T) {
+	src := `fun main () -> int { 3_000_000_000 }`
+
+	t.Run("wide int", func(t *testing.T) {
+		withIntSize(t, 8)
+
+		_, err := analyzeSrc(t, src)
+		assert.NoError(t, err)
+	})
+
+	t.Run("narrow int", func(t *testing.T) {
+		withIntSize(t, 4)
+
+		_, err := analyzeSrc(t, src)
+		assert.Error(t, err)
+	})
+}
+
+// withIntSize sets types.IntSize for the rest of the test
+func withIntSize(t *testing.T, size int) {
+	t.Helper()
+
+	old := types.IntSize
+	t.Cleanup(func() { types.IntSize = old })
+	types.IntSize = size
+}
+
 func mustAnalyze(t *testing.T, src string) []*ir.Node {
 	t.Helper()
 

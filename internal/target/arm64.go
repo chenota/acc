@@ -65,6 +65,9 @@ var ARM64AAPCS = &Target{
 
 	FrameRecordSize:  16,
 	StackArgSlotSize: 8,
+
+	IntSize:     8,
+	PointerSize: 8,
 }
 
 var ARM64Apple = &Target{
@@ -97,4 +100,7 @@ var ARM64Apple = &Target{
 
 	FrameRecordSize:  16,
 	StackArgSlotSize: 1,
+
+	IntSize:     8,
+	PointerSize: 8,
 }
