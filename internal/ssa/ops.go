@@ -51,6 +51,7 @@ const (
 	OpX64NEG
 	OpX64MOVSX    // Args[0] sign-extended to v's width
 	OpX64MOVZX    // Args[0] zero-extended to v's width
+	OpX64MOVLQZX  // the long in Args[0] zero-extended to a quad
 	OpX64XORconst // xor of Args[0] with the int64 in Value
 	OpX64CMP      // compares Args[0] with Args[1], leaving the outcome in the flags
 	OpX64SETcc    // true when the flags in Args[0] satisfy the Cond in Value
@@ -77,6 +78,8 @@ const (
 	OpARM64SXTH     // the halfword in Args[0] sign-extended to v's width
 	OpARM64UXTB     // the byte in Args[0] zero-extended to v's width
 	OpARM64UXTH     // the halfword in Args[0] zero-extended to v's width
+	OpARM64SXTW     // the word in Args[0] sign-extended to a doubleword
+	OpARM64UXTW     // the word in Args[0] zero-extended to a doubleword
 	OpARM64EORconst // xor of Args[0] with the int64 in Value
 	OpARM64CMP      // compares Args[0] with Args[1], leaving the outcome in the flags
 	OpARM64CSET     // true when the flags in Args[0] satisfy the Cond in Value
@@ -171,6 +174,7 @@ var opcodeTable = [...]opInfo{
 	OpX64NEG:         {name: "X64NEG", reg: regInfo{twoAddress: true}, clobberFlags: true},
 	OpX64MOVSX:       {name: "X64MOVSX"},
 	OpX64MOVZX:       {name: "X64MOVZX"},
+	OpX64MOVLQZX:     {name: "X64MOVLQZX"},
 	OpX64XORconst:    {name: "X64XORconst", reg: regInfo{twoAddress: true}, clobberFlags: true},
 	OpX64CMP:         {name: "X64CMP"},
 	OpX64SETcc:       {name: "X64SETcc"},
@@ -195,6 +199,8 @@ var opcodeTable = [...]opInfo{
 	OpARM64SXTH:     {name: "ARM64SXTH"},
 	OpARM64UXTB:     {name: "ARM64UXTB"},
 	OpARM64UXTH:     {name: "ARM64UXTH"},
+	OpARM64SXTW:     {name: "ARM64SXTW"},
+	OpARM64UXTW:     {name: "ARM64UXTW"},
 	OpARM64EORconst: {name: "ARM64EORconst"},
 	OpARM64CMP:      {name: "ARM64CMP"},
 	OpARM64CSET:     {name: "ARM64CSET"},

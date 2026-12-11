@@ -27,7 +27,11 @@ func lowerValueARM64(v *Value) {
 	case OpNegate:
 		v.Op = OpARM64NEG
 	case OpConvert:
-		lowerNarrowingConvert(v)
+		// a narrowing conversion reads its operand as is, since upper bits are ignored
+		v.Op = OpCopy
+		if v.Type.Size() > v.Args[0].Type.Size() {
+			v.Op = arm64Extension(v.Args[0].Type)
+		}
 	case OpNot:
 		v.Op = OpARM64EORconst
 		v.Value = int64(1)
@@ -59,23 +63,7 @@ func lowerValueARM64(v *Value) {
 // arm64ExtendNarrowArgs widens each of v's byte and halfword integer operands to a word by its signedness
 func arm64ExtendNarrowArgs(v *Value) {
 	for i, arg := range v.Args {
-		if !arg.Type.IsConcreteNumeric() {
-			continue
-		}
-
-		var op Op
-		switch arg.Type.Size() {
-		case 1:
-			op = OpARM64SXTB
-			if arg.Type.IsUnsigned() {
-				op = OpARM64UXTB
-			}
-		case 2:
-			op = OpARM64SXTH
-			if arg.Type.IsUnsigned() {
-				op = OpARM64UXTH
-			}
-		default:
+		if !arg.Type.IsConcreteNumeric() || arg.Type.Size() >= 4 {
 			continue
 		}
 
@@ -84,8 +72,27 @@ func arm64ExtendNarrowArgs(v *Value) {
 			t = types.Uint32()
 		}
 
-		ext := v.Block.Func.insertValueBefore(v, op, t, v.Block)
+		ext := v.Block.Func.insertValueBefore(v, arm64Extension(arg.Type), t, v.Block)
 		ext.setArgs(arg)
 		v.setArg(i, ext)
+	}
+}
+
+// arm64Extension is the op that widens a value of integer type t
+func arm64Extension(t *types.Type) Op {
+	unsigned := t.IsUnsigned()
+	switch {
+	case t.Size() == 1 && unsigned:
+		return OpARM64UXTB
+	case t.Size() == 1:
+		return OpARM64SXTB
+	case t.Size() == 2 && unsigned:
+		return OpARM64UXTH
+	case t.Size() == 2:
+		return OpARM64SXTH
+	case unsigned:
+		return OpARM64UXTW
+	default:
+		return OpARM64SXTW
 	}
 }

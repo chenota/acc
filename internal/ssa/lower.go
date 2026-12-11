@@ -53,13 +53,6 @@ func lowerComparison(v *Value, cmp, set Op) {
 	v.Op = set
 }
 
-// lowerNarrowingConvert turns a narrowing conversion into a copy
-func lowerNarrowingConvert(v *Value) {
-	if v.Type.Size() <= v.Args[0].Type.Size() {
-		v.Op = OpCopy
-	}
-}
-
 func lowerBranch(b *Block) {
 	set := b.Control[0]
 	cond := set.Cond()

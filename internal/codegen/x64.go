@@ -13,9 +13,10 @@ import (
 type X64Op int
 
 const (
-	X64MOV   X64Op = iota
-	X64MOVSX       // sign-extends Src into the wider Dst
-	X64MOVZX       // zero-extends Src into the wider Dst
+	X64MOV     X64Op = iota
+	X64MOVSX         // sign-extends Src into the wider Dst
+	X64MOVZX         // zero-extends Src into the wider Dst
+	X64MOVLQZX       // zero-extends a long into a quad with a long move, which move elimination must keep
 	X64LEA
 	X64ADD
 	X64SUB
@@ -57,44 +58,45 @@ const (
 )
 
 var x64Mnemonics = map[X64Op]string{
-	X64MOV:   "mov",
-	X64LEA:   "lea",
-	X64ADD:   "add",
-	X64SUB:   "sub",
-	X64IMUL:  "imul",
-	X64IDIV:  "idiv",
-	X64DIV:   "div",
-	X64NEG:   "neg",
-	X64XOR:   "xor",
-	X64CMP:   "cmp",
-	X64TEST:  "test",
-	X64SETE:  "sete",
-	X64SETNE: "setne",
-	X64SETL:  "setl",
-	X64SETLE: "setle",
-	X64SETG:  "setg",
-	X64SETGE: "setge",
-	X64SETB:  "setb",
-	X64SETBE: "setbe",
-	X64SETA:  "seta",
-	X64SETAE: "setae",
-	X64JMP:   "jmp",
-	X64JE:    "je",
-	X64JNE:   "jne",
-	X64JL:    "jl",
-	X64JLE:   "jle",
-	X64JG:    "jg",
-	X64JGE:   "jge",
-	X64JB:    "jb",
-	X64JBE:   "jbe",
-	X64JA:    "ja",
-	X64JAE:   "jae",
-	X64CALL:  "call",
-	X64RET:   "ret",
-	X64PUSH:  "push",
-	X64POP:   "pop",
-	X64XCHG:  "xchg",
-	X64UD2:   "ud2",
+	X64MOV:     "mov",
+	X64MOVLQZX: "movl",
+	X64LEA:     "lea",
+	X64ADD:     "add",
+	X64SUB:     "sub",
+	X64IMUL:    "imul",
+	X64IDIV:    "idiv",
+	X64DIV:     "div",
+	X64NEG:     "neg",
+	X64XOR:     "xor",
+	X64CMP:     "cmp",
+	X64TEST:    "test",
+	X64SETE:    "sete",
+	X64SETNE:   "setne",
+	X64SETL:    "setl",
+	X64SETLE:   "setle",
+	X64SETG:    "setg",
+	X64SETGE:   "setge",
+	X64SETB:    "setb",
+	X64SETBE:   "setbe",
+	X64SETA:    "seta",
+	X64SETAE:   "setae",
+	X64JMP:     "jmp",
+	X64JE:      "je",
+	X64JNE:     "jne",
+	X64JL:      "jl",
+	X64JLE:     "jle",
+	X64JG:      "jg",
+	X64JGE:     "jge",
+	X64JB:      "jb",
+	X64JBE:     "jbe",
+	X64JA:      "ja",
+	X64JAE:     "jae",
+	X64CALL:    "call",
+	X64RET:     "ret",
+	X64PUSH:    "push",
+	X64POP:     "pop",
+	X64XCHG:    "xchg",
+	X64UD2:     "ud2",
 }
 
 // x64Suffixed holds the operations whose AT&T mnemonic names their operand size
@@ -426,6 +428,9 @@ func (x64) value(e *emitter[X64Inst], v *ssa.Value) error {
 		src := toOperand(v.Args[0])
 		src.Size = v.Args[0].Type.Size()
 		e.emit(X64Inst{Op: x64Extensions[v.Op], Size: size, Src: src, Dst: toOperand(v)})
+	case ssa.OpX64MOVLQZX:
+		// a long move between the two registers' lower halves clears the destination's upper half
+		e.emit(X64Inst{Op: X64MOVLQZX, Size: 4, Src: toOperand(v.Args[0]), Dst: toOperand(v)})
 	case ssa.OpX64CMP:
 		// steal width from the things being compared
 		e.emit(X64Inst{Op: X64CMP, Size: v.Args[0].Type.Size(), Src: toOperand(v.Args[1]), Dst: toOperand(v.Args[0])})

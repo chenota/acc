@@ -28,6 +28,8 @@ const (
 	ARM64SXTH // sign-extends a halfword
 	ARM64UXTB // zero-extends a byte
 	ARM64UXTH // zero-extends a halfword
+	ARM64SXTW // sign-extends a word
+	ARM64UXTW // zero-extends a word with a word move, which clears the upper half
 	ARM64EOR
 	ARM64ADRP // the 4KB page an address lies in
 	ARM64CMP
@@ -61,6 +63,8 @@ var arm64Mnemonics = map[ARM64Op]string{
 	ARM64SXTH: "sxth",
 	ARM64UXTB: "uxtb",
 	ARM64UXTH: "uxth",
+	ARM64SXTW: "sxtw",
+	ARM64UXTW: "mov",
 	ARM64EOR:  "eor",
 	ARM64ADRP: "adrp",
 	ARM64CMP:  "cmp",
@@ -414,6 +418,8 @@ var arm64Extensions = map[ssa.Op]ARM64Op{
 	ssa.OpARM64SXTH: ARM64SXTH,
 	ssa.OpARM64UXTB: ARM64UXTB,
 	ssa.OpARM64UXTH: ARM64UXTH,
+	ssa.OpARM64SXTW: ARM64SXTW,
+	ssa.OpARM64UXTW: ARM64UXTW,
 }
 
 var arm64Conds = map[ssa.Cond]ARM64CondCode{
@@ -454,10 +460,14 @@ func (arm64) value(e *emitter[ARM64Inst], v *ssa.Value) error {
 		e.emit(ARM64Inst{Op: arm64BinaryOps[v.Op], Size: arm64RegSize(size), Args: [3]ARM64Operand{arm64Reg(v.Loc.Reg), arm64Reg(v.Args[0].Loc.Reg), arm64Reg(v.Args[1].Loc.Reg)}})
 	case ssa.OpARM64NEG:
 		e.emit(ARM64Inst{Op: ARM64NEG, Size: arm64RegSize(size), Args: [3]ARM64Operand{arm64Reg(v.Loc.Reg), arm64Reg(v.Args[0].Loc.Reg)}})
-	case ssa.OpARM64SXTB, ssa.OpARM64SXTH, ssa.OpARM64UXTB, ssa.OpARM64UXTH:
+	case ssa.OpARM64SXTB, ssa.OpARM64SXTH, ssa.OpARM64SXTW, ssa.OpARM64UXTB, ssa.OpARM64UXTH, ssa.OpARM64UXTW:
 		// the source register is named at its own width, which is never wider than a word
 		src := arm64Reg(v.Args[0].Loc.Reg)
 		src.Size = arm64RegSize(v.Args[0].Type.Size())
+		if v.Op == ssa.OpARM64UXTB || v.Op == ssa.OpARM64UXTH || v.Op == ssa.OpARM64UXTW {
+			// zero-extensions only come in word form, which clears the upper half anyway
+			size = 4
+		}
 		e.emit(ARM64Inst{Op: arm64Extensions[v.Op], Size: arm64RegSize(size), Args: [3]ARM64Operand{arm64Reg(v.Loc.Reg), src}})
 	case ssa.OpARM64CMP:
 		// steal size from the things being compared

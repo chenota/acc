@@ -395,6 +395,30 @@ func TestCodegen_NarrowDivide_ExtendsIntoALongDivide(t *testing.T) {
 	}
 }
 
+func TestCodegen_WideningCast_ExtendsFromTheSourceWidth(t *testing.T) {
+	tests := []struct {
+		name string
+		src  string
+		want string
+	}{
+		{name: "signed byte", src: `fun f (a int8) -> int64 { (int64) a }`, want: "movsbq %dil, %rax"},
+		{name: "unsigned byte", src: `fun f (a uint8) -> uint16 { (uint16) a }`, want: "movzbw %dil, %ax"},
+		{name: "signed halfword to unsigned", src: `fun f (a int16) -> uint32 { (uint32) a }`, want: "movswl %di, %eax"},
+		{name: "unsigned halfword", src: `fun f (a uint16) -> uint64 { (uint64) a }`, want: "movzwq %di, %rax"},
+		{name: "signed long", src: `fun f (a int32) -> int64 { (int64) a }`, want: "movslq %edi, %rax"},
+		// nothing zero-extends a long, since a long move already clears the upper half
+		{name: "unsigned long", src: `fun f (a uint32) -> uint64 { (uint64) a }`, want: "movl %edi, %eax"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			asm := requireGeneratesAssembly(t, tt.src+` fun main () -> int { return 0; }`)
+
+			assert.Contains(t, instructions(asm), tt.want)
+		})
+	}
+}
+
 func TestCodegen_Jumps_TargetLabelsDefinedOnce(t *testing.T) {
 	asm := requireGeneratesAssembly(t, `
 		fun f (n int) -> int { if n < 0 { return 1; }; if n == 0 { 2 } elif n == 1 { 3 } else { 4 } }
@@ -555,6 +579,31 @@ func TestCodegen_ARM64_NarrowComparison_ExtendsItsOperands(t *testing.T) {
 			// each operand fills its word where it arrived before the word compare
 			assertContainsSeq(t, asm, tt.extend+" w0, w0", "cmp w0, w1", tt.cset)
 			assertContainsSeq(t, asm, tt.extend+" w1, w1", "cmp w0, w1", tt.cset)
+		})
+	}
+}
+
+func TestCodegen_ARM64_WideningCast_ExtendsFromTheSourceWidth(t *testing.T) {
+	tests := []struct {
+		name string
+		src  string
+		want string
+	}{
+		{name: "signed byte", src: `fun f (a int8) -> int64 { (int64) a }`, want: "sxtb x0, w0"},
+		// zero-extensions only come in word form, which clears the upper half anyway
+		{name: "unsigned byte", src: `fun f (a uint8) -> uint64 { (uint64) a }`, want: "uxtb w0, w0"},
+		{name: "signed halfword to unsigned", src: `fun f (a int16) -> uint32 { (uint32) a }`, want: "sxth w0, w0"},
+		{name: "unsigned halfword", src: `fun f (a uint16) -> int64 { (int64) a }`, want: "uxth w0, w0"},
+		{name: "signed word", src: `fun f (a int32) -> int64 { (int64) a }`, want: "sxtw x0, w0"},
+		// a word move onto its own register still clears the upper half, so it has to survive move elimination
+		{name: "unsigned word", src: `fun f (a uint32) -> uint64 { (uint64) a }`, want: "mov w0, w0"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			asm := requireGeneratesARM64(t, tt.src+` fun main () -> int { return 0; }`)
+
+			assert.Contains(t, instructions(asm), tt.want)
 		})
 	}
 }
@@ -793,6 +842,7 @@ func TestX64Inst_String(t *testing.T) {
 		{name: "sign-extending move names both widths", inst: X64Inst{Op: X64MOVSX, Size: 4, Src: X64Operand{Kind: X64Reg, Reg: target.RegSI, Size: 1}, Dst: x64Reg(target.RegA)}, want: "movsbl %sil, %eax"},
 		{name: "sign-extending move of a long", inst: X64Inst{Op: X64MOVSX, Size: 8, Src: X64Operand{Kind: X64Reg, Reg: target.Reg8, Size: 4}, Dst: x64Reg(target.RegC)}, want: "movslq %r8d, %rcx"},
 		{name: "zero-extending move names both widths", inst: X64Inst{Op: X64MOVZX, Size: 8, Src: X64Operand{Kind: X64Reg, Reg: target.RegDI, Size: 2}, Dst: x64Reg(target.Reg9)}, want: "movzwq %di, %r9"},
+		{name: "zero-extending move of a long is a long move", inst: X64Inst{Op: X64MOVLQZX, Size: 4, Src: x64Reg(target.RegSI), Dst: x64Reg(target.RegA)}, want: "movl %esi, %eax"},
 		{name: "jump to label", inst: X64Inst{Op: X64JMP, Dst: x64Sym(".Lmain.ret")}, want: "jmp .Lmain.ret"},
 		{name: "conditional jump", inst: X64Inst{Op: X64JGE, Dst: x64Sym(".Lf.2")}, want: "jge .Lf.2"},
 		{name: "indirect call", inst: X64Inst{Op: X64CALL, Dst: X64Operand{Kind: X64Indirect, Reg: target.Reg11}}, want: "call *%r11"},
@@ -825,6 +875,8 @@ func TestARM64Inst_String(t *testing.T) {
 		{name: "byte sign extension", inst: ARM64Inst{Op: ARM64SXTB, Size: 4, Args: [3]ARM64Operand{arm64Reg(target.RegX2), arm64Reg(target.RegX0)}}, want: "sxtb w2, w0"},
 		{name: "register with its own width", inst: ARM64Inst{Op: ARM64SXTH, Size: 8, Args: [3]ARM64Operand{arm64Reg(target.RegX2), {Kind: ARM64Reg, Reg: target.RegX0, Size: 4}}}, want: "sxth x2, w0"},
 		{name: "halfword zero extension", inst: ARM64Inst{Op: ARM64UXTH, Size: 4, Args: [3]ARM64Operand{arm64Reg(target.RegX4), arm64Reg(target.RegX4)}}, want: "uxth w4, w4"},
+		{name: "word sign extension", inst: ARM64Inst{Op: ARM64SXTW, Size: 8, Args: [3]ARM64Operand{arm64Reg(target.RegX3), {Kind: ARM64Reg, Reg: target.RegX1, Size: 4}}}, want: "sxtw x3, w1"},
+		{name: "word zero extension is a word move", inst: ARM64Inst{Op: ARM64UXTW, Size: 4, Args: [3]ARM64Operand{arm64Reg(target.RegX3), arm64Reg(target.RegX1)}}, want: "mov w3, w1"},
 		{name: "trap", inst: ARM64Inst{Op: ARM64BRK, Args: [3]ARM64Operand{arm64Imm(0)}}, want: "brk #0"},
 		{name: "condition", inst: ARM64Inst{Op: ARM64CSET, Size: 4, Args: [3]ARM64Operand{arm64Reg(target.RegX5), arm64Cond(ARM64GE)}}, want: "cset w5, ge"},
 		{name: "conditional branch", inst: ARM64Inst{Op: ARM64Bcc, Args: [3]ARM64Operand{arm64Cond(ARM64LE), arm64Sym(".Lf.2")}}, want: "b.le .Lf.2"},

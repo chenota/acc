@@ -1,0 +1,43 @@
+fun signed_byte_to_unsigned (a int8) -> uint32 {
+    (uint32) a
+}
+
+fun unsigned_byte (a uint8) -> int64 {
+    (int64) a
+}
+
+fun signed_halfword (a int16) -> int64 {
+    (int64) a
+}
+
+fun signed_word (a int32) -> int64 {
+    (int64) a
+}
+
+fun signed_word_to_unsigned (a int32) -> uint64 {
+    (uint64) a
+}
+
+fun unsigned_word (a uint32) -> uint64 {
+    (uint64) a
+}
+
+fun through_uint32 (a int) -> int {
+    (int) (uint32) a
+}
+
+fun through_int8 (a int) -> int {
+    (int) (int8) a
+}
+
+fun main () -> uint8 {
+    if signed_byte_to_unsigned(-1) != 4_294_967_295 { return 1; };
+    if unsigned_byte(255) != 255 { return 2; };
+    if signed_halfword(-2) != -2 { return 3; };
+    if signed_word(-5) != -5 { return 4; };
+    if signed_word_to_unsigned(-1) != 18_446_744_073_709_551_615 { return 5; };
+    if unsigned_word(4_294_967_295) != 4_294_967_295 { return 6; };
+    if through_uint32(8_589_934_591) != 4_294_967_295 { return 7; };
+    if through_int8(511) != -1 { return 8; };
+    9
+}

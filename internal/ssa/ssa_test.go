@@ -1026,6 +1026,45 @@ func TestLower_NarrowingCastBecomesCopy(t *testing.T) {
 	}
 }
 
+// TestLower_WideningCastExtends covers a cast to a wider type extending its operand by the operand's own signedness,
+// whatever the signedness of the type it widens to
+func TestLower_WideningCastExtends(t *testing.T) {
+	tests := []struct {
+		name   string
+		target *target.Target
+		src    string
+		ext    Op
+		typ    *types.Type
+	}{
+		{"x64 signed", target.X64SysV, `fun f (a int8) -> int32 { (int32) a }`, OpX64MOVSX, types.Int32()},
+		{"x64 unsigned", target.X64SysV, `fun f (a uint16) -> int64 { (int64) a }`, OpX64MOVZX, types.Int64()},
+		{"x64 signed to unsigned", target.X64SysV, `fun f (a int8) -> uint32 { (uint32) a }`, OpX64MOVSX, types.Uint32()},
+		{"x64 signed word", target.X64SysV, `fun f (a int32) -> int64 { (int64) a }`, OpX64MOVSX, types.Int64()},
+		{"x64 unsigned word", target.X64SysV, `fun f (a uint32) -> uint64 { (uint64) a }`, OpX64MOVLQZX, types.Uint64()},
+		{"arm64 signed byte", target.ARM64AAPCS, `fun f (a int8) -> int { (int) a }`, OpARM64SXTB, types.Int()},
+		{"arm64 unsigned byte", target.ARM64AAPCS, `fun f (a uint8) -> int16 { (int16) a }`, OpARM64UXTB, types.Int16()},
+		{"arm64 signed halfword to unsigned", target.ARM64AAPCS, `fun f (a int16) -> uint64 { (uint64) a }`, OpARM64SXTH, types.Uint64()},
+		{"arm64 unsigned halfword", target.ARM64AAPCS, `fun f (a uint16) -> int32 { (int32) a }`, OpARM64UXTH, types.Int32()},
+		{"arm64 signed word", target.ARM64AAPCS, `fun f (a int32) -> int64 { (int64) a }`, OpARM64SXTW, types.Int64()},
+		{"arm64 unsigned word", target.ARM64AAPCS, `fun f (a uint32) -> uint64 { (uint64) a }`, OpARM64UXTW, types.Uint64()},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := requireFunc(t, requireBuildSSAFor(t, tt.target, tt.src), "f")
+
+			assert.Empty(t, findValues(slices.Collect(f.OrderedValues()), OpConvert))
+
+			ext := throughCopies(requireReturned(t, requireReturnBlock(t, f)))
+			assert.Equal(t, tt.ext, ext.Op)
+			assert.True(t, types.Equal(tt.typ, ext.Type), "want %v, got %v", tt.typ, ext.Type)
+
+			require.Len(t, ext.Args, 1)
+			assert.Equal(t, OpParam, throughCopies(ext.Args[0]).Op)
+		})
+	}
+}
+
 // TestLower_UnsignedBranchJumpsOnUnsignedCond covers a branch on an unsigned comparison reading the compare's flags as
 // unsigned
 func TestLower_UnsignedBranchJumpsOnUnsignedCond(t *testing.T) {

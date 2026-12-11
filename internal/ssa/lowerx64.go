@@ -34,7 +34,11 @@ func lowerValueX64(v *Value) {
 	case OpNegate:
 		v.Op = OpX64NEG
 	case OpConvert:
-		lowerNarrowingConvert(v)
+		// a narrowing conversion reads its operand as is, since upper bits are ignored
+		v.Op = OpCopy
+		if v.Type.Size() > v.Args[0].Type.Size() {
+			v.Op = x64Extension(v.Args[0].Type)
+		}
 	case OpNot:
 		v.Op = OpX64XORconst
 		v.Value = int64(1)
@@ -68,13 +72,25 @@ func x64ExtendNarrowArgs(v *Value) {
 			continue
 		}
 
-		op, t := OpX64MOVSX, types.Int32()
+		t := types.Int32()
 		if arg.Type.IsUnsigned() {
-			op, t = OpX64MOVZX, types.Uint32()
+			t = types.Uint32()
 		}
 
-		ext := v.Block.Func.insertValueBefore(v, op, t, v.Block)
+		ext := v.Block.Func.insertValueBefore(v, x64Extension(arg.Type), t, v.Block)
 		ext.setArgs(arg)
 		v.setArg(i, ext)
 	}
+}
+
+// x64Extension is the op that widens a value of integer type t by t's signedness
+func x64Extension(t *types.Type) Op {
+	if t.IsUnsigned() && t.Size() == 4 {
+		// nothing zero-extends a long, since a long move already clears the upper half
+		return OpX64MOVLQZX
+	}
+	if t.IsUnsigned() {
+		return OpX64MOVZX
+	}
+	return OpX64MOVSX
 }
