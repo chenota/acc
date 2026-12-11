@@ -640,7 +640,7 @@ func (a *analyzer) inferComparison(scope *ir.Table, n *ir.Node) error {
 func (a *analyzer) checkExpr(scope *ir.Table, n *ir.Node, want *types.Type) error {
 	switch n.Op {
 	case ir.OpInt:
-		return a.checkInt(n, want)
+		return checkIntValue(n, n.Val.(*big.Int), n.Pos, want)
 	case ir.OpNil:
 		return a.checkNil(n, want)
 	case ir.OpPlus, ir.OpMinus, ir.OpTimes, ir.OpDiv:
@@ -904,7 +904,12 @@ func (a *analyzer) checkNegate(scope *ir.Table, n *ir.Node, want *types.Type) er
 		return err
 	}
 
-	if err := a.checkExpr(scope, e, want); err != nil {
+	// check a negated literal against its actual negated value
+	if e.Op == ir.OpInt {
+		if err := checkIntValue(e, new(big.Int).Neg(e.Val.(*big.Int)), n.Pos, want); err != nil {
+			return err
+		}
+	} else if err := a.checkExpr(scope, e, want); err != nil {
 		return err
 	}
 	if !isNegatable(e.Type) {
@@ -1253,16 +1258,14 @@ func matchResult(f *ir.Node, e *ir.Node) error {
 	return nil
 }
 
-// checkInt types an integer literal against want, rejecting a value that will not fit
-func (a *analyzer) checkInt(i *ir.Node, want *types.Type) error {
+// checkIntValue types integer literal i against want, rejecting it when val will not fit
+func checkIntValue(i *ir.Node, val *big.Int, pos diagnostic.Pos, want *types.Type) error {
 	i.Type = types.UntypedInt()
-
-	intVal := i.Val.(*big.Int)
 
 	if want.IsConcreteNumeric() {
 		lo, hi := intBounds(want)
-		if intVal.Cmp(hi) > 0 || intVal.Cmp(lo) < 0 {
-			return diagnostic.NewError(i.Pos, "overflow: integer value %v out of range for type %v", intVal, want)
+		if val.Cmp(hi) > 0 || val.Cmp(lo) < 0 {
+			return diagnostic.NewError(pos, "overflow: integer value %v out of range for type %v", val, want)
 		}
 		i.Type = want
 	}

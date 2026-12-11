@@ -1811,6 +1811,81 @@ func TestAnalyze_Cast_Err(t *testing.T) {
 	}
 }
 
+func TestAnalyze_NegatedLiteral_SignedMinimum(t *testing.T) {
+	tests := []struct {
+		name string
+		typ  *types.Type
+		min  string
+	}{
+		{"int8", types.Int8(), "-128"},
+		{"int16", types.Int16(), "-32_768"},
+		{"int32", types.Int32(), "-2_147_483_648"},
+		{"int64", types.Int64(), "-9_223_372_036_854_775_808"},
+		{"int", types.Int(), "-9_223_372_036_854_775_808"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			withIntSize(t, 8)
+
+			funcs := mustAnalyze(t, fmt.Sprintf(`fun main () -> int { let x %v = %s; return 0; }`, tt.typ, tt.min))
+
+			require.Len(t, funcs, 1)
+			decl := funcs[0].Body().List[0]
+
+			neg := decl.List[2]
+			assert.Equal(t, ir.OpNegate, neg.Op)
+			assert.True(t, types.Equal(tt.typ, neg.Type), "want %v, got %v", tt.typ, neg.Type)
+
+			require.Len(t, neg.List, 1)
+			assert.True(t, types.Equal(tt.typ, neg.List[0].Type), "want %v, got %v", tt.typ, neg.List[0].Type)
+		})
+	}
+}
+
+func TestAnalyze_NegatedLiteral_SignedMinimumInContext(t *testing.T) {
+	tests := []struct {
+		name string
+		test string
+	}{
+		{"inferred int", `fun main () -> int { let x = -9_223_372_036_854_775_808; return 0; }`},
+		{"comparison", `fun main () -> int { let x int8 = 0; let b = x > -128; return 0; }`},
+		{"call argument", `fun f (x int16) {} fun main () -> int { f(-32_768); return 0; }`},
+		{"return value", `fun f () -> int32 { return -2_147_483_648; } fun main () -> int { return 0; }`},
+		{"cast operand", `fun main () -> int { let x = (int8) -128; return 0; }`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			withIntSize(t, 8)
+
+			_, err := analyzeSrc(t, tt.test)
+			assert.NoError(t, err)
+		})
+	}
+}
+
+func TestAnalyze_NegatedLiteral_Err(t *testing.T) {
+	tests := []struct {
+		name string
+		test string
+	}{
+		{"below int8", `fun main () -> int { let x int8 = -129; return 0; }`},
+		{"below int64", `fun main () -> int { let x int64 = -9_223_372_036_854_775_809; return 0; }`},
+		{"positive minimum magnitude", `fun main () -> int { let x int8 = 128; return 0; }`},
+		{"negative zero for unsigned", `fun main () -> int { let x uint8 = -0; return 0; }`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			withIntSize(t, 8)
+
+			_, err := analyzeSrc(t, tt.test)
+			assert.Error(t, err)
+		})
+	}
+}
+
 // withIntSize sets types.IntSize for the rest of the test
 func withIntSize(t *testing.T, size int) {
 	t.Helper()
