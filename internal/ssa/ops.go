@@ -26,6 +26,7 @@ const (
 	OpGreaterEqual
 	OpNegate
 	OpNot
+	OpConvert
 	OpCopy
 	OpStaticCall  // direct call to the function in Value
 	OpParam       // incoming function argument - more of a placeholder for a location than an acutal value in its own right
@@ -141,6 +142,7 @@ var opcodeTable = [...]opInfo{
 	OpGreaterEqual: {name: "GreaterEqual", cond: CondGE},
 	OpNegate:       {name: "Negate", unary: true},
 	OpNot:          {name: "Not", unary: true},
+	OpConvert:      {name: "Convert", unary: true},
 	OpCopy:         {name: "Copy"},
 	OpStaticCall:   {name: "StaticCall", call: true, noResult: true},
 	OpParam:        {name: "Param"},

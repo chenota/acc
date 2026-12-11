@@ -1,0 +1,23 @@
+fun narrow (a int) -> uint8 {
+    (uint8) a
+}
+
+fun reinterpret (a int32) -> uint32 {
+    (uint32) a
+}
+
+fun signed (a uint8) -> int8 {
+    (int8) a
+}
+
+fun main () -> uint8 {
+    if narrow(300) == 44 && narrow(300) / 7 == 6 {
+        if reinterpret(-1) == 4_294_967_295 {
+            if signed(255) == -1 && signed(200) / 2 == -28 { 9 } else { 3 }
+        } else {
+            2
+        }
+    } else {
+        1
+    }
+}

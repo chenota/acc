@@ -38,6 +38,9 @@ func evaluateUop(op Op, t *types.Type, sub any) (any, bool) {
 		switch op {
 		case OpNegate:
 			return fitInt(t, -val), true
+		case OpConvert:
+			// TODO: expand cast behavior as more types are added
+			return fitInt(t, val), true
 		}
 	case types.Equal(t, types.Bool()):
 		val := sub.(bool)

@@ -300,6 +300,8 @@ func (b *builder) genExpr(expr *ir.Node) (*Value, error) {
 		return b.genIdent(expr)
 	case ir.OpNegate:
 		return b.genNegate(expr)
+	case ir.OpCast:
+		return b.genCast(expr)
 	case ir.OpCall:
 		return b.genCallValue(expr)
 	case ir.OpRef:
@@ -992,6 +994,27 @@ func (b *builder) genNegate(expr *ir.Node) (*Value, error) {
 	negateOp.setArgs(e)
 
 	return negateOp, nil
+}
+
+func (b *builder) genCast(expr *ir.Node) (*Value, error) {
+	if len(expr.List) != 2 {
+		return nil, diagnostic.NewError(expr.Pos, "cast without a type and an operand")
+	}
+
+	e, err := b.genExpr(expr.List[1])
+	if err != nil {
+		return nil, err
+	}
+
+	// cast between same types does nothing
+	if types.Equal(e.Type, expr.Type) {
+		return e, nil
+	}
+
+	convertOp := b.targetFunc.appendValue(OpConvert, expr.Type, b.currentBlock)
+	convertOp.setArgs(e)
+
+	return convertOp, nil
 }
 
 func (b *builder) genIdent(expr *ir.Node) (*Value, error) {

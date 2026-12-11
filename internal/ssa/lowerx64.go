@@ -33,6 +33,8 @@ func lowerValueX64(v *Value) {
 		}
 	case OpNegate:
 		v.Op = OpX64NEG
+	case OpConvert:
+		lowerNarrowingConvert(v)
 	case OpNot:
 		v.Op = OpX64XORconst
 		v.Value = int64(1)

@@ -26,6 +26,8 @@ func lowerValueARM64(v *Value) {
 		}
 	case OpNegate:
 		v.Op = OpARM64NEG
+	case OpConvert:
+		lowerNarrowingConvert(v)
 	case OpNot:
 		v.Op = OpARM64EORconst
 		v.Value = int64(1)

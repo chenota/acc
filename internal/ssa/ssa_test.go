@@ -299,6 +299,88 @@ func TestGenSsa_IntWidthFoldsToLiteral(t *testing.T) {
 	}
 }
 
+func TestGenSsa_CastFoldsToLiteral(t *testing.T) {
+	tests := []struct {
+		name string
+		src  string
+		typ  *types.Type
+		want any
+	}{
+		{
+			name: "narrowing keeps the low bits",
+			src:  `fun f () -> uint8 { let x int = 300; return (uint8) x; }`,
+			typ:  types.Uint8(),
+			want: int64(44),
+		},
+		{
+			name: "narrowing into a signed type can turn negative",
+			src:  `fun f () -> int8 { let x int16 = 200; return (int8) x; }`,
+			typ:  types.Int8(),
+			want: int64(-56),
+		},
+		{
+			name: "signed to unsigned keeps the bits",
+			src:  `fun f () -> uint32 { let x int32 = -1; return (uint32) x; }`,
+			typ:  types.Uint32(),
+			want: int64(4294967295),
+		},
+		{
+			name: "unsigned to signed keeps the bits",
+			src:  `fun f () -> int64 { let x uint64 = 18446744073709551615; return (int64) x; }`,
+			typ:  types.Int64(),
+			want: int64(-1),
+		},
+		{
+			// the source's signedness picks the extension, so -1 fills every bit of the wider unsigned type
+			name: "widening a signed source sign extends",
+			src:  `fun f () -> uint32 { let x int8 = -1; return (uint32) x; }`,
+			typ:  types.Uint32(),
+			want: int64(4294967295),
+		},
+		{
+			name: "widening a signed source to uint64 sets every bit",
+			src:  `fun f () -> uint64 { let x int8 = -1; return (uint64) x; }`,
+			typ:  types.Uint64(),
+			want: int64(-1),
+		},
+		{
+			name: "widening an unsigned source zero extends",
+			src:  `fun f () -> int64 { let x uint8 = 255; return (int64) x; }`,
+			typ:  types.Int64(),
+			want: int64(255),
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := requireFunc(t, requireBuildSSA(t, tt.src), "f")
+
+			ret := requireReturned(t, requireOnlyBlock(t, f, BlockRet))
+			assert.Equal(t, OpX64MOVconst, ret.Op)
+			assert.True(t, types.Equal(tt.typ, ret.Type))
+			assert.Equal(t, tt.want, ret.Value)
+		})
+	}
+}
+
+func TestGenSsa_Cast_BuildsConvert(t *testing.T) {
+	f := requireFuncAfterStage(t, `fun f (a int) -> uint8 { (uint8) a }`, "f", "mem2reg")
+
+	converts := findValues(slices.Collect(f.OrderedValues()), OpConvert)
+	require.Len(t, converts, 1)
+	convert := converts[0]
+	assert.True(t, types.Equal(types.Uint8(), convert.Type))
+
+	require.Len(t, convert.Args, 1)
+	assert.True(t, types.Equal(types.Int(), convert.Args[0].Type))
+}
+
+func TestGenSsa_Cast_ToItsOwnTypeBuildsNothing(t *testing.T) {
+	f := requireFuncAfterStage(t, `fun f (a int8) -> int8 { (int8) a }`, "f", "mem2reg")
+
+	assert.Empty(t, findValues(slices.Collect(f.OrderedValues()), OpConvert))
+}
+
 func TestGenSsa_Comparison_ProducesBoolFromOperands(t *testing.T) {
 	tests := []struct {
 		name string
@@ -911,6 +993,35 @@ func TestLower_ComparisonComparesOperandsUnextended(t *testing.T) {
 			require.Len(t, cmp.Args, 2)
 			assert.Equal(t, OpParam, throughCopies(cmp.Args[0]).Op)
 			assert.Equal(t, OpParam, throughCopies(cmp.Args[1]).Op)
+		})
+	}
+}
+
+// TestLower_NarrowingCastBecomesCopy covers a cast to a type no wider than its operand reading the operand as it is,
+// since nothing reads a value's bits past its own width
+func TestLower_NarrowingCastBecomesCopy(t *testing.T) {
+	tests := []struct {
+		name   string
+		target *target.Target
+		src    string
+		typ    *types.Type
+	}{
+		{"x64 narrowing", target.X64SysV, `fun f (a int) -> uint8 { (uint8) a }`, types.Uint8()},
+		{"x64 same width", target.X64SysV, `fun f (a int32) -> uint32 { (uint32) a }`, types.Uint32()},
+		{"arm64 narrowing", target.ARM64AAPCS, `fun f (a uint64) -> int16 { (int16) a }`, types.Int16()},
+		{"arm64 same width", target.ARM64AAPCS, `fun f (a uint8) -> int8 { (int8) a }`, types.Int8()},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := requireFunc(t, requireBuildSSAFor(t, tt.target, tt.src), "f")
+
+			assert.Empty(t, findValues(slices.Collect(f.OrderedValues()), OpConvert))
+
+			cast := requireReturned(t, requireReturnBlock(t, f))
+			assert.Equal(t, OpCopy, cast.Op)
+			assert.True(t, types.Equal(tt.typ, cast.Type), "want %v, got %v", tt.typ, cast.Type)
+			assert.Equal(t, OpParam, throughCopies(cast).Op)
 		})
 	}
 }

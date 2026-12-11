@@ -1,0 +1,6 @@
+fun main () -> uint8 {
+    let a int = 300;
+    let b int8 = -1;
+    let c uint64 = 18_446_744_073_709_551_615;
+    if (uint8) a == 44 && (uint32) b == 4_294_967_295 && (int64) c == -1 { 9 } else { 1 }
+}
