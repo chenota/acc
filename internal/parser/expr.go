@@ -71,45 +71,24 @@ func (p *parser) nud(left lexer.Token) (*ir.Node, error) {
 			Val: intVal,
 		}, nil
 	case lexer.KLParen:
-		var elist []*ir.Node
-		var hasComma bool
+		loc := p.t.Mark()
 
-		for {
-			if _, ok := p.t.Expect(lexer.KRParen); ok {
-				break
-			}
-
-			e, err := p.expr(0)
-			if err != nil {
-				return nil, err
-			}
-			elist = append(elist, e)
-
-			if _, ok := p.t.Expect(lexer.KComma); ok {
-				hasComma = true
-				continue
-			}
-
-			if _, ok := p.t.Expect(lexer.KRParen); !ok {
-				return nil, diagnostic.NewError(p.t.Pos(), "expected ',' or closing parenthesis ')' to match opening parenthesis")
-			}
-			break
+		// first try to parse as a type cast
+		cast, castErr := p.cast(left)
+		if castErr == nil {
+			return cast, nil
 		}
+		p.t.Restore(loc)
 
-		if len(elist) == 0 {
-			return &ir.Node{
-				Op:  ir.OpUnit,
-				Pos: left.Pos,
-			}, nil
-		} else if len(elist) == 1 && !hasComma {
-			return elist[0], nil
-		} else {
-			return &ir.Node{
-				Op:   ir.OpTuple,
-				Pos:  left.Pos,
-				List: elist,
-			}, nil
+		// fall back to parenthesized expression
+		e, err := p.parenExpr(left)
+		if err != nil {
+			// report whichever attempt got further
+			p.markErrValue(err)
+			p.markErrValue(castErr)
+			return nil, err
 		}
+		return e, nil
 	case lexer.KIdentifier:
 		return &ir.Node{
 			Op:  ir.OpIdent,
@@ -197,6 +176,74 @@ func (p *parser) nud(left lexer.Token) (*ir.Node, error) {
 		}, nil
 	default:
 		return nil, diagnostic.NewError(left.Pos, "expected prefix or literal expression")
+	}
+}
+
+func (p *parser) cast(open lexer.Token) (*ir.Node, error) {
+	typePos := p.t.Pos()
+	t, err := p.typ()
+	if err != nil {
+		return nil, err
+	}
+
+	if _, ok := p.t.Expect(lexer.KRParen); !ok {
+		return nil, diagnostic.NewError(p.t.Pos(), "expected closing parenthesis ')' after cast type")
+	}
+
+	e, err := p.expr(unaryBindingPower)
+	if err != nil {
+		return nil, err
+	}
+
+	return &ir.Node{
+		Op:  ir.OpCast,
+		Pos: open.Pos,
+		List: []*ir.Node{
+			{Op: ir.OpType, Pos: typePos, Type: t},
+			e,
+		},
+	}, nil
+}
+
+func (p *parser) parenExpr(open lexer.Token) (*ir.Node, error) {
+	var elist []*ir.Node
+	var hasComma bool
+
+	for {
+		if _, ok := p.t.Expect(lexer.KRParen); ok {
+			break
+		}
+
+		e, err := p.expr(0)
+		if err != nil {
+			return nil, err
+		}
+		elist = append(elist, e)
+
+		if _, ok := p.t.Expect(lexer.KComma); ok {
+			hasComma = true
+			continue
+		}
+
+		if _, ok := p.t.Expect(lexer.KRParen); !ok {
+			return nil, diagnostic.NewError(p.t.Pos(), "expected ',' or closing parenthesis ')' to match opening parenthesis")
+		}
+		break
+	}
+
+	if len(elist) == 0 {
+		return &ir.Node{
+			Op:  ir.OpUnit,
+			Pos: open.Pos,
+		}, nil
+	} else if len(elist) == 1 && !hasComma {
+		return elist[0], nil
+	} else {
+		return &ir.Node{
+			Op:   ir.OpTuple,
+			Pos:  open.Pos,
+			List: elist,
+		}, nil
 	}
 }
 

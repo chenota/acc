@@ -54,6 +54,7 @@ const (
 	OpGreater
 	OpGreaterEqual
 	OpRecGroup
+	OpCast // converts List[1] to the type in the OpType node at List[0]
 )
 
 type Signature struct {

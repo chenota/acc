@@ -1,6 +1,7 @@
 package parser
 
 import (
+	"errors"
 	"fmt"
 	"math/big"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/chenota/acc/internal/diagnostic"
 	"github.com/chenota/acc/internal/ir"
 	"github.com/chenota/acc/internal/lexer"
 	"github.com/chenota/acc/internal/types"
@@ -2074,6 +2076,245 @@ func TestParser_ConditionalErr(t *testing.T) {
 			assert.Error(t, err)
 		})
 	}
+}
+
+func TestParser_Cast(t *testing.T) {
+	tokens := requireTokenize(t, `fun main () -> int { return (int8) x; }`)
+
+	funcs, err := ParseProgram(tokens)
+	require.NoError(t, err)
+
+	require.Len(t, funcs, 1)
+	fun := funcs[0]
+
+	require.Len(t, fun.Body().List, 1)
+	ret := fun.Body().List[0]
+
+	require.Len(t, ret.List, 1)
+	cast := ret.List[0]
+	assert.Equal(t, ir.OpCast, cast.Op)
+
+	require.Len(t, cast.List, 2)
+	typ := cast.List[0]
+	operand := cast.List[1]
+
+	assert.Equal(t, ir.OpType, typ.Op)
+	assert.True(t, types.Equal(types.Int8(), typ.Type))
+	assert.Equal(t, ir.OpIdent, operand.Op)
+	assert.Equal(t, "x", operand.Ident())
+}
+
+func TestParser_Cast_Types(t *testing.T) {
+	tests := []struct {
+		typ  string
+		want *types.Type
+	}{
+		{"uint64", types.Uint64()},
+		{"bool", types.Bool()},
+		{"*uint8", types.Pointer(types.Uint8())},
+		{"(int16, uint32)", types.Tuple([]*types.Type{types.Int16(), types.Uint32()})},
+		{"fun (int) -> int", types.Function([]*types.Type{types.Int()}, types.Int())},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.typ, func(t *testing.T) {
+			tokens := requireTokenize(t, fmt.Sprintf(`fun () { return (%s) x; }`, tt.typ))
+
+			funcs, err := ParseProgram(tokens)
+			require.NoError(t, err)
+
+			require.Len(t, funcs, 1)
+			fun := funcs[0]
+
+			require.Len(t, fun.Body().List, 1)
+			ret := fun.Body().List[0]
+
+			require.Len(t, ret.List, 1)
+			cast := ret.List[0]
+			assert.Equal(t, ir.OpCast, cast.Op)
+
+			require.Len(t, cast.List, 2)
+			assert.True(t, types.Equal(tt.want, cast.List[0].Type),
+				"want %v, got %v", tt.want, cast.List[0].Type)
+		})
+	}
+}
+
+func TestParser_Cast_BinaryPrecedence(t *testing.T) {
+	// (int8) x + 1 parses as ((int8) x) + 1
+	tokens := requireTokenize(t, `fun main () -> int { return (int8) x + 1; }`)
+
+	funcs, err := ParseProgram(tokens)
+	require.NoError(t, err)
+
+	require.Len(t, funcs, 1)
+	fun := funcs[0]
+
+	require.Len(t, fun.Body().List, 1)
+	e := fun.Body().List[0].List[0]
+	assert.Equal(t, ir.OpPlus, e.Op)
+
+	require.Len(t, e.List, 2)
+	assert.Equal(t, ir.OpCast, e.List[0].Op)
+	assert.Equal(t, ir.OpInt, e.List[1].Op)
+}
+
+func TestParser_Cast_CallPrecedence(t *testing.T) {
+	// (int8) f() parses as (int8) (f())
+	tokens := requireTokenize(t, `fun main () -> int { return (int8) f(); }`)
+
+	funcs, err := ParseProgram(tokens)
+	require.NoError(t, err)
+
+	require.Len(t, funcs, 1)
+	fun := funcs[0]
+
+	require.Len(t, fun.Body().List, 1)
+	e := fun.Body().List[0].List[0]
+	assert.Equal(t, ir.OpCast, e.Op)
+
+	require.Len(t, e.List, 2)
+	assert.Equal(t, ir.OpCall, e.List[1].Op)
+}
+
+func TestParser_Cast_OfPrefixOperator(t *testing.T) {
+	tokens := requireTokenize(t, `fun main () -> int { return (int8) -x; }`)
+
+	funcs, err := ParseProgram(tokens)
+	require.NoError(t, err)
+
+	require.Len(t, funcs, 1)
+	fun := funcs[0]
+
+	require.Len(t, fun.Body().List, 1)
+	e := fun.Body().List[0].List[0]
+	assert.Equal(t, ir.OpCast, e.Op)
+
+	require.Len(t, e.List, 2)
+	assert.Equal(t, ir.OpNegate, e.List[1].Op)
+}
+
+func TestParser_Cast_UnderPrefixOperator(t *testing.T) {
+	tokens := requireTokenize(t, `fun main () -> int { return -(int8) x; }`)
+
+	funcs, err := ParseProgram(tokens)
+	require.NoError(t, err)
+
+	require.Len(t, funcs, 1)
+	fun := funcs[0]
+
+	require.Len(t, fun.Body().List, 1)
+	e := fun.Body().List[0].List[0]
+	assert.Equal(t, ir.OpNegate, e.Op)
+
+	require.Len(t, e.List, 1)
+	assert.Equal(t, ir.OpCast, e.List[0].Op)
+}
+
+func TestParser_Cast_Nested(t *testing.T) {
+	// casts bind right, so (int8) (uint16) x is (int8) ((uint16) x)
+	tokens := requireTokenize(t, `fun main () -> int { return (int8) (uint16) x; }`)
+
+	funcs, err := ParseProgram(tokens)
+	require.NoError(t, err)
+
+	require.Len(t, funcs, 1)
+	fun := funcs[0]
+
+	require.Len(t, fun.Body().List, 1)
+	outer := fun.Body().List[0].List[0]
+	assert.Equal(t, ir.OpCast, outer.Op)
+
+	require.Len(t, outer.List, 2)
+	assert.True(t, types.Equal(types.Int8(), outer.List[0].Type))
+	inner := outer.List[1]
+	assert.Equal(t, ir.OpCast, inner.Op)
+
+	require.Len(t, inner.List, 2)
+	assert.True(t, types.Equal(types.Uint16(), inner.List[0].Type))
+	assert.Equal(t, "x", inner.List[1].Ident())
+}
+
+func TestParser_Cast_ParenthesizedOperand(t *testing.T) {
+	tokens := requireTokenize(t, `fun main () -> int { return (int8) (x + 1); }`)
+
+	funcs, err := ParseProgram(tokens)
+	require.NoError(t, err)
+
+	require.Len(t, funcs, 1)
+	fun := funcs[0]
+
+	require.Len(t, fun.Body().List, 1)
+	e := fun.Body().List[0].List[0]
+	assert.Equal(t, ir.OpCast, e.Op)
+
+	require.Len(t, e.List, 2)
+	assert.Equal(t, ir.OpPlus, e.List[1].Op)
+}
+
+func TestParser_Cast_UnitShapedParensStayExpressions(t *testing.T) {
+	// a unit-shaped type with no operand after it is the unit or tuple expression it's spelled like
+	tests := []struct {
+		name string
+		expr string
+		want ir.Op
+	}{
+		{"parenthesized unit", `(())`, ir.OpUnit},
+		{"tuple of units", `((), ())`, ir.OpTuple},
+		{"call with unit argument", `f(())`, ir.OpCall},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tokens := requireTokenize(t, fmt.Sprintf(`fun () { return %s; }`, tt.expr))
+
+			funcs, err := ParseProgram(tokens)
+			require.NoError(t, err)
+
+			require.Len(t, funcs, 1)
+			fun := funcs[0]
+
+			require.Len(t, fun.Body().List, 1)
+			ret := fun.Body().List[0]
+
+			require.Len(t, ret.List, 1)
+			assert.Equal(t, tt.want, ret.List[0].Op)
+		})
+	}
+}
+
+func TestParser_CastErr(t *testing.T) {
+	tests := []struct {
+		name string
+		test string
+	}{
+		{"missing operand", `fun () { return (int8); }`},
+		{"missing operand at end of block", `fun () { return (int8) }`},
+		{"missing closing paren", `fun () { return (int8 x; }`},
+		{"bad type", `fun () { return (*) x; }`},
+		{"bad operand", `fun () { return (int8) +; }`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tokens := requireTokenize(t, tt.test)
+			_, err := ParseProgram(tokens)
+			assert.Error(t, err)
+		})
+	}
+}
+
+func TestParser_CastErr_PointsAtOperand(t *testing.T) {
+	// the operand is missing at column 23, past where the parenthesis stops parsing as an expression
+	tokens := requireTokenize(t, `fun () { return (int8); }`)
+
+	_, err := ParseProgram(tokens)
+	require.Error(t, err)
+
+	diagErr, ok := errors.AsType[*diagnostic.Error](err)
+	require.True(t, ok)
+	assert.Equal(t, 1, diagErr.Pos().Line)
+	assert.Equal(t, 23, diagErr.Pos().Col)
 }
 
 func requireTokenize(t *testing.T, input string) *lexer.TokenList {
