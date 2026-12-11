@@ -262,6 +262,8 @@ func (a *analyzer) inferExpr(scope *ir.Table, n *ir.Node) error {
 		return a.inferConditional(scope, n)
 	case ir.OpLoop:
 		return a.inferLoop(scope, n)
+	case ir.OpCast:
+		return a.inferCast(scope, n)
 	default:
 		return diagnostic.NewError(n.Pos, "unknown expression operation: %d", n.Op)
 	}
@@ -920,6 +922,38 @@ func negateOperand(n *ir.Node) (*ir.Node, error) {
 	}
 
 	return n.List[0], nil
+}
+
+func (a *analyzer) inferCast(scope *ir.Table, n *ir.Node) error {
+	if len(n.List) != 2 {
+		return diagnostic.NewError(n.Pos, "cast without a type and an operand")
+	}
+
+	target := n.List[0].Type
+	e := n.List[1]
+
+	if !target.IsConcreteNumeric() {
+		return diagnostic.NewError(n.List[0].Pos, "cast to non-integer type: %v", target)
+	}
+
+	if err := a.inferExpr(scope, e); err != nil {
+		return err
+	}
+
+	// a constant must fit its target rather than wrapping into it
+	if e.Type.IsUntypedNumeric() {
+		if err := a.checkExpr(scope, e, target); err != nil {
+			return err
+		}
+	}
+
+	if !e.Type.IsConcreteNumeric() {
+		return diagnostic.NewError(e.Pos, "cast from non-integer type: %v", e.Type)
+	}
+
+	n.Type = target
+
+	return nil
 }
 
 func (a *analyzer) inferIdent(scope *ir.Table, n *ir.Node) error {

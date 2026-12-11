@@ -1,6 +1,7 @@
 package semantic
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -1679,6 +1680,135 @@ func TestAnalyze_IntLiteralRangeFollowsIntSize(t *testing.T) {
 		_, err := analyzeSrc(t, src)
 		assert.Error(t, err)
 	})
+}
+
+func TestAnalyze_Cast(t *testing.T) {
+	funcs := mustAnalyze(t, `fun main () -> int { let x int32 = 1; return (int) x; }`)
+
+	require.Len(t, funcs, 1)
+	main := funcs[0]
+
+	require.Len(t, main.Body().List, 2)
+	ret := main.Body().List[1]
+
+	require.Len(t, ret.List, 1)
+	cast := ret.List[0]
+	assert.Equal(t, ir.OpCast, cast.Op)
+	assert.True(t, types.Equal(types.Int(), cast.Type))
+
+	require.Len(t, cast.List, 2)
+	assert.True(t, types.Equal(types.Int32(), cast.List[1].Type))
+}
+
+func TestAnalyze_Cast_BetweenIntegerTypes(t *testing.T) {
+	tests := []struct {
+		name string
+		from *types.Type
+		to   *types.Type
+	}{
+		{"widen signed", types.Int8(), types.Int64()},
+		{"widen unsigned", types.Uint16(), types.Uint32()},
+		{"narrow", types.Int(), types.Uint8()},
+		{"signed to unsigned", types.Int32(), types.Uint32()},
+		{"unsigned to signed", types.Uint64(), types.Int64()},
+		{"identity", types.Int16(), types.Int16()},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			funcs := mustAnalyze(t, fmt.Sprintf(`fun f (x %v) -> %v { return (%v) x; }`, tt.from, tt.to, tt.to))
+
+			require.Len(t, funcs, 1)
+			f := funcs[0]
+
+			require.Len(t, f.Body().List, 1)
+			ret := f.Body().List[0]
+
+			require.Len(t, ret.List, 1)
+			cast := ret.List[0]
+			assert.True(t, types.Equal(tt.to, cast.Type), "want %v, got %v", tt.to, cast.Type)
+
+			require.Len(t, cast.List, 2)
+			assert.True(t, types.Equal(tt.from, cast.List[1].Type), "want %v, got %v", tt.from, cast.List[1].Type)
+		})
+	}
+}
+
+func TestAnalyze_Cast_ConstantTakesTarget(t *testing.T) {
+	funcs := mustAnalyze(t, `fun main () -> int { let x = (uint8) 255; return 0; }`)
+
+	require.Len(t, funcs, 1)
+	decl := funcs[0].Body().List[0]
+
+	require.NotNil(t, decl.Sym)
+	assert.True(t, types.Equal(types.Uint8(), decl.Sym.Type))
+
+	cast := decl.List[2]
+	require.Len(t, cast.List, 2)
+	assert.True(t, types.Equal(types.Uint8(), cast.List[1].Type))
+}
+
+func TestAnalyze_Cast_ConstantExpressionTakesTarget(t *testing.T) {
+	funcs := mustAnalyze(t, `fun main () -> int { let x = (int8) (1 + 2); return 0; }`)
+
+	require.Len(t, funcs, 1)
+	decl := funcs[0].Body().List[0]
+
+	cast := decl.List[2]
+	require.Len(t, cast.List, 2)
+	sum := cast.List[1]
+	assert.True(t, types.Equal(types.Int8(), sum.Type))
+
+	require.Len(t, sum.List, 2)
+	assert.True(t, types.Equal(types.Int8(), sum.List[0].Type))
+	assert.True(t, types.Equal(types.Int8(), sum.List[1].Type))
+}
+
+func TestAnalyze_Cast_TypedOperandKeepsItsType(t *testing.T) {
+	// an operand with a type of its own isn't pushed toward the target, so x + 1 stays an int
+	funcs := mustAnalyze(t, `fun main () -> int { let x = 1; let y = (uint8) (x + 1); return 0; }`)
+
+	require.Len(t, funcs, 1)
+	decl := funcs[0].Body().List[1]
+
+	require.NotNil(t, decl.Sym)
+	assert.True(t, types.Equal(types.Uint8(), decl.Sym.Type))
+
+	cast := decl.List[2]
+	require.Len(t, cast.List, 2)
+	assert.True(t, types.Equal(types.Int(), cast.List[1].Type))
+}
+
+func TestAnalyze_Cast_Err(t *testing.T) {
+	tests := []struct {
+		name string
+		test string
+	}{
+		{"to bool", `fun main () -> int { let x = 1; let b = (bool) x; return 0; }`},
+		{"to pointer", `fun main () -> int { let x = 1; let p = (*int) x; return 0; }`},
+		{"to tuple", `fun main () -> int { let x = 1; let t = ((int, int)) x; return 0; }`},
+		{"to function", `fun main () -> int { let x = 1; let f = (fun () -> int) x; return 0; }`},
+		{"to unit", `fun main () -> int { let x = 1; let u = (()) x; return 0; }`},
+		{"from bool", `fun main () -> int { return (int) true; }`},
+		{"from pointer", `fun main () -> int { let x = 1; return (int) &x; }`},
+		{"from nil", `fun main () -> int { return (int) nil; }`},
+		{"from tuple", `fun main () -> int { return (int) (1, 2); }`},
+		{"from unit", `fun main () -> int { return (int) (); }`},
+		{"from function", `fun f () {} fun main () -> int { return (int) f; }`},
+		{"undeclared operand", `fun main () -> int { return (int) x; }`},
+		{"constant overflows target", `fun main () -> int { let x = (uint8) 256; return 0; }`},
+		{"constant underflows target", `fun main () -> int { let x = (int8) -129; return 0; }`},
+		{"negative constant to unsigned", `fun main () -> int { let x = (uint8) -1; return 0; }`},
+		{"result into other type", `fun main () -> int { let x = 1; let y int32 = (uint8) x; return 0; }`},
+		{"result returned as other type", `fun main () -> int { let x int8 = 1; return (int32) x; }`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := analyzeSrc(t, tt.test)
+			assert.Error(t, err)
+		})
+	}
 }
 
 // withIntSize sets types.IntSize for the rest of the test
