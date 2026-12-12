@@ -1,6 +1,7 @@
 package ssa
 
 import (
+	"fmt"
 	"iter"
 	"slices"
 
@@ -76,7 +77,7 @@ type BlockKind int
 const (
 	BlockUnset BlockKind = iota
 	BlockPlain
-	BlockIf // takes Successors[0] when Control[0] is a true bool or flags satisfying Cond, and Successors[1] otherwise
+	BlockIf // takes Then when Control[0] is a true bool or flags satisfying Cond, and Else otherwise
 	BlockRet
 	BlockTerminate // the program stops inside this block, and nothing runs after it
 )
@@ -92,6 +93,34 @@ type Block struct {
 
 	Control []*Value
 	Cond    Cond
+}
+
+func (b *Block) Then() *Block {
+	b.mustBranch()
+	return b.Successors[0]
+}
+
+func (b *Block) Else() *Block {
+	b.mustBranch()
+	return b.Successors[1]
+}
+
+func (b *Block) setBranch(cond *Value, then, els *Block) {
+	b.Kind = BlockIf
+	b.setControl(cond)
+	addEdge(b, then)
+	addEdge(b, els)
+}
+
+func (b *Block) swapArms() {
+	b.mustBranch()
+	b.Successors[0], b.Successors[1] = b.Successors[1], b.Successors[0]
+}
+
+func (b *Block) mustBranch() {
+	if b.Kind != BlockIf {
+		panic(fmt.Sprintf("block %d is not a branch", b.Id))
+	}
 }
 
 func (b *Block) indexOf(v *Value) int {
@@ -207,11 +236,11 @@ func (f *Func) heapSeeds() []seed {
 	for v := range f.UnorderedValues() {
 		switch v.Op {
 		case OpStore:
-			seeds = append(seeds, seed{valueNode(v.Args[0]), 0})
+			seeds = append(seeds, seed{valueNode(v.Stored()), 0})
 		case OpClosureCall:
 			// unknown callee, so every argument is assumed to escape
 			// environment itself can't escape so start at a surplus
-			seeds = append(seeds, seed{valueNode(v.Args[1]), 1})
+			seeds = append(seeds, seed{valueNode(v.Env()), 1})
 			for _, arg := range v.CallArgs() {
 				seeds = append(seeds, seed{valueNode(arg), 0})
 			}

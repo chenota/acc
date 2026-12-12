@@ -241,7 +241,7 @@ func walk(f *Func, seeds []seed) map[node]int {
 			// anything written to this slot at any point inherits its deficit
 			for val := range f.SlotValues(n.slot) {
 				if val.Op == OpStaticStore {
-					relax(valueNode(val.Args[0]), d)
+					relax(valueNode(val.Stored()), d)
 				}
 			}
 			continue
@@ -252,8 +252,8 @@ func walk(f *Func, seeds []seed) map[node]int {
 			relax(slotNode(v.Slot()), d-1)
 		case OpStaticLoad: // v = slot, slot inherits deficit of v
 			relax(slotNode(v.Slot()), d)
-		case OpLoad: // v = *args[0] alleviates deficit
-			relax(valueNode(v.Args[0]), d+1)
+		case OpLoad: // v = *ptr alleviates deficit
+			relax(valueNode(v.Ptr()), d+1)
 		case OpCopy, OpFieldAddr: // v = args[0] (offset does not change the level), args[0] inherits deficit of v
 			relax(valueNode(v.Args[0]), d)
 		case OpPhi:
@@ -261,7 +261,7 @@ func walk(f *Func, seeds []seed) map[node]int {
 				relax(valueNode(a), d)
 			}
 		case OpCallResult:
-			call := v.Args[0]
+			call := v.Call()
 			if call.Op != OpStaticCall {
 				break // closure call's arguments assumed to reach the heap
 			}

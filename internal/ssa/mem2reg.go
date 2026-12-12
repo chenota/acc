@@ -62,7 +62,7 @@ func promote(f *Func, slot *Slot) error {
 			switch v.Op {
 			case OpStaticStore:
 				// a store of a load of the slot already reads what the load did, since the load comes first
-				p.defs[b][v.Offset()] = v.Args[0]
+				p.defs[b][v.Offset()] = v.Stored()
 			case OpStaticLoad:
 				val, err := p.readLeaf(b, v.Offset(), v.Type)
 				if err != nil {

@@ -10,7 +10,7 @@ func branchFold(f *Func) error {
 			for b.Kind == BlockIf && b.Control[0].Op == OpNot && f.useCount(b.Control[0]) == 1 {
 				not := b.Control[0]
 				b.setControl(not.Args[0])
-				b.Successors[0], b.Successors[1] = b.Successors[1], b.Successors[0]
+				b.swapArms()
 				f.removeIfDead(not)
 			}
 
@@ -34,10 +34,9 @@ func branchFold(f *Func) error {
 
 // takeArm turns branch b into a plain jump
 func (f *Func) takeArm(b *Block, taken bool) {
-	// Successors[0] is reached when the condition holds
-	skip := b.Successors[1]
+	skip := b.Else()
 	if !taken {
-		skip = b.Successors[0]
+		skip = b.Then()
 	}
 
 	cond := b.Control[0]

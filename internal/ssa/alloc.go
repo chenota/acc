@@ -290,14 +290,14 @@ func (s *spiller) finishEdge(p, b *Block) error {
 		}
 
 		store := s.f.appendValue(OpStaticStore, phi.Type, p)
-		store.setArgs(arg)
+		store.setStored(arg)
 		store.setSlot(phi.maybeSlot())
 		if err := s.reloadOperands(p, end, store); err != nil {
 			return err
 		}
-		phi.setArg(i, store.Args[0])
-		if store.Args[0] != arg {
-			s.release(store.Args[0])
+		phi.setArg(i, store.Stored())
+		if store.Stored() != arg {
+			s.release(store.Stored())
 		}
 	}
 
@@ -351,7 +351,7 @@ func (s *spiller) saveOperand(p *Block, end int, phi *Value, i int) error {
 
 	s.slots[load] = s.f.newSlot(nil, a.Type)
 	store := s.f.appendValue(OpStaticStore, a.Type, p)
-	store.setArgs(load)
+	store.setStored(load)
 	store.setSlot(s.slots[load])
 
 	s.release(load)
@@ -513,7 +513,7 @@ func (s *spiller) evict(b *Block, p int, victim *Value) {
 		} else {
 			store = s.f.insertValueAfter(victim, OpStaticStore, victim.Type, victim.Block)
 		}
-		store.setArgs(victim)
+		store.setStored(victim)
 		store.setSlot(slot)
 		s.slots[victim] = slot
 	}

@@ -47,7 +47,7 @@ func (f *Func) requiredLocations(v *Value) (operands []Location, result Location
 	case OpResult:
 		operands[0] = f.locationsAsCallee().results[v.Index()]
 	case OpCallResult:
-		result = f.locationsAsCaller(v.Args[0]).results[v.Index()]
+		result = f.locationsAsCaller(v.Call()).results[v.Index()]
 	case OpClosurePtr:
 		result = NewReg(f.Target.ClosureContext)
 	}

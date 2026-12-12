@@ -17,13 +17,12 @@ func heapify(f *Func) error {
 		size.setConst(int64(slot.Type.Size()))
 
 		alloc := f.insertValueAt(i+1, OpStaticCall, types.Pointer(slot.Type), block)
-		alloc.setFunc(Alloc)
-		alloc.setArgs(size)
+		alloc.setStaticCall(Alloc, nil, size)
 
 		// the call is the instruction, the pointer is the value it hands back
 		heapPtr := f.insertValueAt(i+2, OpCallResult, types.Pointer(slot.Type), block)
 		heapPtr.setIndex(0)
-		heapPtr.setArgs(alloc)
+		heapPtr.setCall(alloc)
 
 		for v := range f.SlotValues(slot) {
 			switch v.Op {
@@ -31,7 +30,7 @@ func heapify(f *Func) error {
 				// a field address keeps its offset, just from the new base
 				if offset := v.Offset(); offset != 0 {
 					v.reset(OpFieldAddr)
-					v.setArgs(heapPtr)
+					v.setPtr(heapPtr)
 					v.setOffset(offset)
 					continue
 				}
@@ -41,12 +40,12 @@ func heapify(f *Func) error {
 			case OpStaticLoad:
 				offset := v.Offset()
 				v.reset(OpLoad)
-				v.setArgs(heapPtr)
+				v.setPtr(heapPtr)
 				v.setOffset(offset)
 			case OpStaticStore:
-				offset, val := v.Offset(), v.Args[0]
+				offset, val := v.Offset(), v.Stored()
 				v.reset(OpStore)
-				v.setArgs(val, heapPtr)
+				v.setStore(val, heapPtr)
 				v.setOffset(offset)
 			}
 		}

@@ -18,7 +18,7 @@ const (
 	OpLoad
 	OpStaticLoad // reads Offset into Slot
 	OpStore
-	OpStaticStore // writes Args[0] to Offset into Slot
+	OpStaticStore // writes Stored to Offset into Slot
 	OpAdd
 	OpSubtract
 	OpMultiply
@@ -38,9 +38,9 @@ const (
 	OpResult      // outgoing function result - the mirror of OpParam
 	OpCallResult  // incoming call result
 	OpLocalAddr   // address at Offset into Slot
-	OpFieldAddr   // address at Offset from the pointer in Args[0]
+	OpFieldAddr   // address at Offset from Ptr
 	OpClosurePtr  // incoming environment pointer the caller left in the context register
-	OpClosureCall // indirect call to the code pointer in Args[0], with its environment in Args[1] and ABI arguments after
+	OpClosureCall // indirect call to Code, handing it Env and CallArgs
 	OpUnit
 	OpLabelAddr // address of Func
 	OpPhi
@@ -62,10 +62,10 @@ const (
 	OpX64SETcc    // true when the flags in Args[0] satisfy Cond
 	OpX64TEST     // ands Args[0] with itself, leaving whether it's zero in the flags
 	OpX64MOVconst // Const
-	OpX64MOVload  // reads from Offset past the pointer in Args[0]
-	OpX64MOVstore // writes Args[0] to Offset past the pointer in Args[1]
+	OpX64MOVload  // reads from Offset past Ptr
+	OpX64MOVstore // writes Stored to Offset past Ptr
 	OpX64LEAQslot // address at Offset into Slot
-	OpX64LEAQ     // address at Offset from the pointer in Args[0]
+	OpX64LEAQ     // address at Offset from Ptr
 	OpX64LEAQrip  // address of Func
 	OpX64CALLstatic
 	OpX64CALLclosure
@@ -89,10 +89,10 @@ const (
 	OpARM64CMP      // compares Args[0] with Args[1], leaving the outcome in the flags
 	OpARM64CSET     // true when the flags in Args[0] satisfy Cond
 	OpARM64MOVconst // Const
-	OpARM64LDR      // reads from Offset past the pointer in Args[0]
-	OpARM64STR      // writes Args[0] to Offset past the pointer in Args[1]
+	OpARM64LDR      // reads from Offset past Ptr
+	OpARM64STR      // writes Stored to Offset past Ptr
 	OpARM64ADDslot  // address at Offset into Slot
-	OpARM64ADDconst // address at Offset from the pointer in Args[0]
+	OpARM64ADDconst // address at Offset from Ptr
 	OpARM64ADRP     // address of Func, an adrp of its page plus an add of the rest
 	OpARM64BL
 	OpARM64BLR
@@ -152,6 +152,7 @@ type opInfo struct {
 	rematerializable bool // can be recomputed rather than being spilled
 	noResult         bool
 	clobberFlags     bool
+	store            bool // writes Stored, its first operand, to memory
 
 	constant    bool
 	unary       bool
@@ -180,8 +181,8 @@ var opcodeTable = [...]opInfo{
 	OpConstBool:    {name: "ConstBool", aux: auxBool, rematerializable: true, constant: true},
 	OpLoad:         {name: "Load", args: 1, aux: auxOffset},
 	OpStaticLoad:   {name: "StaticLoad", aux: auxSlotOffset},
-	OpStore:        {name: "Store", args: 2, aux: auxOffset, noResult: true},
-	OpStaticStore:  {name: "StaticStore", args: 1, aux: auxSlotOffset, noResult: true},
+	OpStore:        {name: "Store", args: 2, aux: auxOffset, noResult: true, store: true},
+	OpStaticStore:  {name: "StaticStore", args: 1, aux: auxSlotOffset, noResult: true, store: true},
 	OpAdd:          {name: "Add", args: 2, binary: true, associative: true},
 	OpSubtract:     {name: "Subtract", args: 2, binary: true},
 	OpMultiply:     {name: "Multiply", args: 2, binary: true, associative: true},
@@ -230,7 +231,7 @@ var opcodeTable = [...]opInfo{
 	OpX64TEST:        {name: "X64TEST", args: 1},
 	OpX64MOVconst:    {name: "X64MOVconst", aux: auxConst, rematerializable: true, constant: true},
 	OpX64MOVload:     {name: "X64MOVload", args: 1, aux: auxOffset},
-	OpX64MOVstore:    {name: "X64MOVstore", args: 2, aux: auxOffset, noResult: true},
+	OpX64MOVstore:    {name: "X64MOVstore", args: 2, aux: auxOffset, noResult: true, store: true},
 	OpX64LEAQslot:    {name: "X64LEAQslot", aux: auxSlotOffset, rematerializable: true},
 	OpX64LEAQ:        {name: "X64LEAQ", args: 1, aux: auxOffset},
 	OpX64LEAQrip:     {name: "X64LEAQrip", aux: auxFunc, rematerializable: true},
@@ -255,7 +256,7 @@ var opcodeTable = [...]opInfo{
 	OpARM64CSET:     {name: "ARM64CSET", args: 1, aux: auxCond},
 	OpARM64MOVconst: {name: "ARM64MOVconst", aux: auxConst, rematerializable: true, constant: true},
 	OpARM64LDR:      {name: "ARM64LDR", args: 1, aux: auxOffset},
-	OpARM64STR:      {name: "ARM64STR", args: 2, aux: auxOffset, noResult: true},
+	OpARM64STR:      {name: "ARM64STR", args: 2, aux: auxOffset, noResult: true, store: true},
 	OpARM64ADDslot:  {name: "ARM64ADDslot", aux: auxSlotOffset, rematerializable: true},
 	OpARM64ADDconst: {name: "ARM64ADDconst", args: 1, aux: auxOffset},
 	OpARM64ADRP:     {name: "ARM64ADRP", aux: auxFunc, rematerializable: true},
@@ -377,4 +378,88 @@ func (v *Value) reset(op Op) {
 	v.setArgs()
 	v.aux = nil
 	v.auxInt = 0
+}
+
+func (v *Value) must(ok bool, what string) {
+	if !ok {
+		panic(fmt.Sprintf("v%d: op %s is not %s", v.Id, v.Op, what))
+	}
+}
+
+// Ptr is the pointer an offset op reads, writes, or addresses from
+func (v *Value) Ptr() *Value {
+	v.mustAux(auxOffset)
+	if v.Op.info().store {
+		return v.Args[1]
+	}
+	return v.Args[0]
+}
+
+func (v *Value) Stored() *Value {
+	v.must(v.Op.info().store, "a store")
+	return v.Args[0]
+}
+
+// Code is the code pointer a closure call jumps to
+func (v *Value) Code() *Value {
+	v.must(v.Op.info().closureCall, "a closure call")
+	return v.Args[0]
+}
+
+func (v *Value) Env() *Value {
+	switch {
+	case v.Op.info().closureCall:
+		return v.Args[1]
+	case v.IsCall() && v.Func().hasEnv():
+		return v.Args[0]
+	}
+	panic(fmt.Sprintf("v%d: op %s hands its callee no environment", v.Id, v.Op))
+}
+
+func (v *Value) Call() *Value {
+	v.must(v.Op == OpCallResult, "a call result")
+	return v.Args[0]
+}
+
+func (v *Value) setPtr(ptr *Value) {
+	v.mustAux(auxOffset)
+	v.must(!v.Op.info().store, "a load or an address")
+	v.setArgs(ptr)
+}
+
+func (v *Value) setStore(val, ptr *Value) {
+	v.mustAux(auxOffset)
+	v.must(v.Op.info().store, "a store")
+	v.setArgs(val, ptr)
+}
+
+// setStored sets what a slot store writes
+func (v *Value) setStored(val *Value) {
+	v.mustAux(auxSlotOffset)
+	v.must(v.Op.info().store, "a store")
+	v.setArgs(val)
+}
+
+// setStaticCall has v call f
+func (v *Value) setStaticCall(f *Func, env *Value, args ...*Value) {
+	v.must(v.IsCall() && !v.Op.info().closureCall, "a static call")
+	if f.hasEnv() != (env != nil) {
+		panic(fmt.Sprintf("v%d: %s takes an environment: %t, but is handed one: %t", v.Id, f.Name(), f.hasEnv(), env != nil))
+	}
+
+	v.setFunc(f)
+	if env != nil {
+		args = append([]*Value{env}, args...)
+	}
+	v.setArgs(args...)
+}
+
+func (v *Value) setClosureCall(code, env *Value, args ...*Value) {
+	v.must(v.Op.info().closureCall, "a closure call")
+	v.setArgs(append([]*Value{code, env}, args...)...)
+}
+
+func (v *Value) setCall(call *Value) {
+	v.must(v.Op == OpCallResult, "a call result")
+	v.setArgs(call)
 }

@@ -611,15 +611,9 @@ func (b *builder) genLogical(dest addr, expr *ir.Node) error {
 
 // genBranch splits control on cond between then and els, leaving the block where they rejoin current
 func (b *builder) genBranch(cond *Value, then, els func() error) error {
-	branchBlock := b.currentBlock
-	branchBlock.Kind = BlockIf
-	branchBlock.setControl(cond)
-
 	thenBlock := b.targetFunc.newBlock()
-	addEdge(branchBlock, thenBlock)
-
 	elseBlock := b.targetFunc.newBlock()
-	addEdge(branchBlock, elseBlock)
+	b.currentBlock.setBranch(cond, thenBlock, elseBlock)
 
 	mergeBlock := b.targetFunc.newBlock()
 
@@ -738,7 +732,7 @@ func (b *builder) genRef(expr *ir.Node) (*Value, error) {
 		}
 
 		v := b.targetFunc.appendValue(OpFieldAddr, expr.Type, b.currentBlock)
-		v.setArgs(dest.Ptr)
+		v.setPtr(dest.Ptr)
 		v.setOffset(dest.Offset)
 
 		return v, nil
@@ -826,7 +820,7 @@ func (b *builder) genLoadFrom(dest addr, t *types.Type) *Value {
 	}
 
 	v := b.targetFunc.appendValue(OpLoad, t, b.currentBlock)
-	v.setArgs(dest.Ptr)
+	v.setPtr(dest.Ptr)
 	v.setOffset(dest.Offset)
 	return v
 }
@@ -838,14 +832,14 @@ func (b *builder) genStoreTo(dest addr, val *Value) {
 
 	if dest.Slot != nil {
 		v := b.targetFunc.appendValue(OpStaticStore, val.Type, b.currentBlock)
-		v.setArgs(val)
+		v.setStored(val)
 		v.setSlot(dest.Slot)
 		v.setOffset(dest.Offset)
 		return
 	}
 
 	v := b.targetFunc.appendValue(OpStore, val.Type, b.currentBlock)
-	v.setArgs(val, dest.Ptr)
+	v.setStore(val, dest.Ptr)
 	v.setOffset(dest.Offset)
 }
 
@@ -901,8 +895,7 @@ func (b *builder) genStaticCall(expr *ir.Node, callee *ir.Node) (*Value, error) 
 	}
 
 	v := b.targetFunc.appendValue(OpStaticCall, expr.Type, b.currentBlock)
-	v.setFunc(target)
-	v.setArgs(argVals...)
+	v.setStaticCall(target, nil, argVals...)
 
 	return v, nil
 }
@@ -920,11 +913,7 @@ func (b *builder) genClosureCall(expr *ir.Node, callee *ir.Node) (*Value, error)
 	}
 
 	v := b.targetFunc.appendValue(OpClosureCall, expr.Type, b.currentBlock)
-	args := make([]*Value, 2+len(argVals))
-	args[0] = closure[0]
-	args[1] = closure[1]
-	copy(args[2:], argVals)
-	v.setArgs(args...)
+	v.setClosureCall(closure[0], closure[1], argVals...)
 
 	return v, nil
 }
@@ -953,7 +942,7 @@ func (b *builder) genCallResults(expr *ir.Node) ([]*Value, error) {
 	for i, leaf := range iterutil.Enumerate(iterutil.Second(expr.Type.Leaves())) {
 		res := b.targetFunc.appendValue(OpCallResult, leaf, b.currentBlock)
 		res.setIndex(i)
-		res.setArgs(call)
+		res.setCall(call)
 		vals = append(vals, res)
 	}
 
@@ -1071,14 +1060,9 @@ func (b *builder) genDivideCheck(divisor *Value) {
 	isZero := b.targetFunc.appendValue(OpEqual, types.Bool(), b.currentBlock)
 	isZero.setArgs(divisor, zero)
 
-	check := b.currentBlock
-	check.Kind = BlockIf
-	check.setControl(isZero)
-
 	fail := b.targetFunc.newBlock()
-	addEdge(check, fail)
 	pass := b.targetFunc.newBlock()
-	addEdge(check, pass)
+	b.currentBlock.setBranch(isZero, fail, pass)
 
 	// TODO: make everything die on SIGFPE
 	b.targetFunc.appendValue(OpTermiante, types.Unit(), fail)

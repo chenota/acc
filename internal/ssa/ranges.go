@@ -55,7 +55,7 @@ func computeLiveRanges(f *Func, uses nextUses) liveRanges {
 
 			// a call result is live from the call that left it in its register
 			if v.Op == OpCallResult {
-				touch(v, spans[v.Args[0]].Start)
+				touch(v, spans[v.Call()].Start)
 			}
 		}
 

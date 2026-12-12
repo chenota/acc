@@ -317,7 +317,7 @@ func (x64) terminator(e *emitter[X64Inst], f *ssa.Func, b, next *ssa.Block) erro
 }
 
 func x64Branch(e *emitter[X64Inst], f *ssa.Func, b, next *ssa.Block, cond ssa.Cond) {
-	then, els := b.Successors[0], b.Successors[1]
+	then, els := b.Then(), b.Else()
 	if then == next {
 		e.emit(X64Inst{Op: x64Jumps[cond.Inverse()], Dst: x64Sym(e.blockLabel(f, els))})
 		return
@@ -389,15 +389,15 @@ func (x64) value(e *emitter[X64Inst], v *ssa.Value) error {
 	case ssa.OpStaticLoad:
 		e.emit(X64Inst{Op: X64MOV, Size: size, Src: slotOperand(v.Slot(), v.Offset()), Dst: toOperand(v)})
 	case ssa.OpStaticStore:
-		e.emit(X64Inst{Op: X64MOV, Size: size, Src: toOperand(v.Args[0]), Dst: slotOperand(v.Slot(), v.Offset())})
+		e.emit(X64Inst{Op: X64MOV, Size: size, Src: toOperand(v.Stored()), Dst: slotOperand(v.Slot(), v.Offset())})
 	case ssa.OpX64LEAQslot:
 		e.emit(X64Inst{Op: X64LEA, Size: 8, Src: slotOperand(v.Slot(), v.Offset()), Dst: toOperand(v)})
 	case ssa.OpX64LEAQ:
-		e.emit(X64Inst{Op: X64LEA, Size: 8, Src: indirect(v.Args[0], v.Offset()), Dst: toOperand(v)})
+		e.emit(X64Inst{Op: X64LEA, Size: 8, Src: indirect(v.Ptr(), v.Offset()), Dst: toOperand(v)})
 	case ssa.OpX64MOVstore:
-		e.emit(X64Inst{Op: X64MOV, Size: size, Src: toOperand(v.Args[0]), Dst: indirect(v.Args[1], v.Offset())})
+		e.emit(X64Inst{Op: X64MOV, Size: size, Src: toOperand(v.Stored()), Dst: indirect(v.Ptr(), v.Offset())})
 	case ssa.OpX64MOVload:
-		e.emit(X64Inst{Op: X64MOV, Size: size, Src: indirect(v.Args[0], v.Offset()), Dst: toOperand(v)})
+		e.emit(X64Inst{Op: X64MOV, Size: size, Src: indirect(v.Ptr(), v.Offset()), Dst: toOperand(v)})
 	case ssa.OpX64ADD, ssa.OpX64SUB, ssa.OpX64IMUL:
 		if v.Op == ssa.OpX64IMUL {
 			// imul has no two-operand byte form, and a wider product has the same low bytes
@@ -456,7 +456,7 @@ func (x64) value(e *emitter[X64Inst], v *ssa.Value) error {
 		e.emit(X64Inst{Op: X64CALL, Dst: x64Sym(e.funcLabel(v.Func()))})
 	case ssa.OpX64CALLclosure:
 		// jumps to the code pointer the closure carries alongside its environment
-		e.emit(X64Inst{Op: X64CALL, Dst: X64Operand{Kind: X64Indirect, Reg: v.Args[0].Loc.Reg}})
+		e.emit(X64Inst{Op: X64CALL, Dst: X64Operand{Kind: X64Indirect, Reg: v.Code().Loc.Reg}})
 	case ssa.OpX64UD2:
 		e.emit(X64Inst{Op: X64UD2})
 	case ssa.OpX64LEAQrip:
