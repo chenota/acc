@@ -48,7 +48,7 @@ func layoutFrame(f *Func) error {
 func namedSlots(f *Func) []*Slot {
 	named := make(map[*Slot]struct{})
 	for v := range f.UnorderedValues() {
-		if s := v.Slot(); s != nil {
+		if s := v.maybeSlot(); s != nil {
 			named[s] = struct{}{}
 		}
 	}

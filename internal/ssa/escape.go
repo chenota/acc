@@ -265,8 +265,8 @@ func walk(f *Func, seeds []seed) map[node]int {
 			if call.Op != OpStaticCall {
 				break // closure call's arguments assumed to reach the heap
 			}
-			k := v.Value.(int) // index of this result
-			for i, s := range call.Callee().escapeSummary() {
+			k := v.Index()
+			for i, s := range call.Func().escapeSummary() {
 				if lvl := s.results[k]; lvl != nil {
 					relax(valueNode(call.Args[i]), *lvl+d)
 				}

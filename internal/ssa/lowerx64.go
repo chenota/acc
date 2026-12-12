@@ -41,10 +41,11 @@ func lowerValueX64(v *Value) {
 		}
 	case OpNot:
 		v.Op = OpX64XORconst
-		v.Value = int64(1)
+		v.setConst(1)
 	case OpEqual, OpNotEqual, OpLess, OpLessEqual, OpGreater, OpGreaterEqual:
 		lowerComparison(v, OpX64CMP, OpX64SETcc)
-	case OpLiteral:
+	case OpLiteral, OpConstBool:
+		// a bool is just its 0 or 1 once it's in a register
 		v.Op = OpX64MOVconst
 	case OpLoad:
 		v.Op = OpX64MOVload

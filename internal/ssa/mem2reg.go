@@ -56,15 +56,15 @@ func promote(f *Func, slot *Slot) error {
 
 	for b := range f.OrderedBlocks() {
 		for _, v := range slices.Clone(b.Values) {
-			if v.Slot() != slot {
+			if v.maybeSlot() != slot {
 				continue
 			}
 			switch v.Op {
 			case OpStaticStore:
 				// a store of a load of the slot already reads what the load did, since the load comes first
-				p.defs[b][v.Offset] = v.Args[0]
+				p.defs[b][v.Offset()] = v.Args[0]
 			case OpStaticLoad:
-				val, err := p.readLeaf(b, v.Offset, v.Type)
+				val, err := p.readLeaf(b, v.Offset(), v.Type)
 				if err != nil {
 					return err
 				}
@@ -189,7 +189,7 @@ func promotableSlots(f *Func) iter.Seq[*Slot] {
 		pinned := make(map[*Slot]struct{})
 
 		for v := range f.UnorderedValues() {
-			s := v.Slot()
+			s := v.maybeSlot()
 			if s == nil {
 				continue
 			}

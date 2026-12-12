@@ -40,14 +40,14 @@ func (f *Func) requiredLocations(v *Value) (operands []Location, result Location
 	}
 	result = onlyRegister(regs.output)
 
-	// the calling convention overrides that; params, results, and call results store their index in the value slot
+	// the calling convention overrides that for params, results, and call results
 	switch v.Op {
 	case OpParam:
-		result = f.locationsAsCallee().params[v.Value.(int)]
+		result = f.locationsAsCallee().params[v.Index()]
 	case OpResult:
-		operands[0] = f.locationsAsCallee().results[v.Value.(int)]
+		operands[0] = f.locationsAsCallee().results[v.Index()]
 	case OpCallResult:
-		result = f.locationsAsCaller(v.Args[0]).results[v.Value.(int)]
+		result = f.locationsAsCaller(v.Args[0]).results[v.Index()]
 	case OpClosurePtr:
 		result = NewReg(f.Target.ClosureContext)
 	}

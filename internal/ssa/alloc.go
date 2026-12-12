@@ -245,7 +245,7 @@ func (s *spiller) keepInSlot(phi *Value) {
 
 	slot := s.f.newSlot(nil, phi.Type)
 	s.slots[phi] = slot
-	phi.Value = slot
+	phi.setSlot(slot)
 	s.dropped = append(s.dropped, phi)
 }
 
@@ -291,7 +291,7 @@ func (s *spiller) finishEdge(p, b *Block) error {
 
 		store := s.f.appendValue(OpStaticStore, phi.Type, p)
 		store.setArgs(arg)
-		store.Value = phi.Slot()
+		store.setSlot(phi.maybeSlot())
 		if err := s.reloadOperands(p, end, store); err != nil {
 			return err
 		}
@@ -352,7 +352,7 @@ func (s *spiller) saveOperand(p *Block, end int, phi *Value, i int) error {
 	s.slots[load] = s.f.newSlot(nil, a.Type)
 	store := s.f.appendValue(OpStaticStore, a.Type, p)
 	store.setArgs(load)
-	store.Value = s.slots[load]
+	store.setSlot(s.slots[load])
 
 	s.release(load)
 	phi.setArg(i, load)
@@ -371,7 +371,7 @@ func spillable(v *Value) bool {
 }
 
 func waitsInSlot(v *Value) bool {
-	return v.Op == OpPhi && v.Slot() != nil
+	return v.Op == OpPhi && v.maybeSlot() != nil
 }
 
 func (s *spiller) resident(v *Value) bool {
@@ -514,7 +514,7 @@ func (s *spiller) evict(b *Block, p int, victim *Value) {
 			store = s.f.insertValueAfter(victim, OpStaticStore, victim.Type, victim.Block)
 		}
 		store.setArgs(victim)
-		store.Value = slot
+		store.setSlot(slot)
 		s.slots[victim] = slot
 	}
 
@@ -525,13 +525,12 @@ func (s *spiller) evict(b *Block, p int, victim *Value) {
 func (s *spiller) reload(b *Block, i int, a *Value) *Value {
 	if a.Rematerializable() {
 		r := s.f.insertValueAt(i, a.Op, a.Type, b)
-		r.Value = a.Value
-		r.Offset = a.Offset
+		r.copyAux(a)
 		return r
 	}
 
 	r := s.f.insertValueAt(i, OpStaticLoad, a.Type, b)
-	r.Value = s.slots[a]
+	r.setSlot(s.slots[a])
 	return r
 }
 

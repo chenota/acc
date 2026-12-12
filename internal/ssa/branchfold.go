@@ -15,11 +15,9 @@ func branchFold(f *Func) error {
 			}
 
 			// a branch on a constant always goes the same way
-			if b.Kind == BlockIf && b.Control[0].Op == OpLiteral {
-				if taken, ok := b.Control[0].Value.(bool); ok {
-					f.takeArm(b, taken)
-					folded = true
-				}
+			if b.Kind == BlockIf && b.Control[0].Op == OpConstBool {
+				f.takeArm(b, b.Control[0].ConstBool())
+				folded = true
 			}
 		}
 

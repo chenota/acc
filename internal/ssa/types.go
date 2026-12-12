@@ -20,9 +20,9 @@ type Value struct {
 	users []*Value
 	ctrl  []*Block // the blocks whose Control reads this value
 
-	Value any
-
-	Offset int // byte offset from the slot or pointer this value addresses.
+	// what these hold depends on the op's aux kind; the accessors in ops.go panic on an op of another kind
+	auxInt int64
+	aux    any
 
 	Loc Location
 }
@@ -36,7 +36,7 @@ func (v *Value) CallArgs() []*Value {
 	switch {
 	case v.Op.info().closureCall:
 		return v.Args[2:] // code pointer and env come before arguments
-	case v.Callee() != nil && v.Callee().hasEnv():
+	case v.Func().hasEnv():
 		return v.Args[1:] // static call using environment; only environment comes before arguments
 	}
 	return v.Args
@@ -69,23 +69,6 @@ func (v *Value) NeedsRegister() bool {
 
 func (v *Value) Rematerializable() bool {
 	return v.Op.info().rematerializable
-}
-
-// Slot is the frame slot this value reads or writes, or nil if it does not touch one.
-func (v *Value) Slot() *Slot {
-	s, _ := v.Value.(*Slot)
-	return s
-}
-
-func (v *Value) Cond() Cond {
-	c, _ := v.Value.(Cond)
-	return c
-}
-
-// Callee is the function an OpCall targets.
-func (v *Value) Callee() *Func {
-	f, _ := v.Value.(*Func)
-	return f
 }
 
 type BlockKind int
@@ -123,7 +106,7 @@ func (b *Block) indexOf(v *Value) int {
 // firstUse is the index of the first value in b naming slot.
 func (b *Block) firstUse(slot *Slot) int {
 	for i, v := range b.Values {
-		if v.Slot() == slot {
+		if v.maybeSlot() == slot {
 			return i
 		}
 	}
@@ -212,7 +195,7 @@ func (f *Func) paramValues() []*Value {
 	vals := make([]*Value, len(f.Params))
 	for v := range f.UnorderedValues() {
 		if v.Op == OpParam {
-			vals[v.Value.(int)] = v
+			vals[v.Index()] = v
 		}
 	}
 	return vals
@@ -234,7 +217,7 @@ func (f *Func) heapSeeds() []seed {
 			}
 		case OpStaticCall:
 			// use callee's summary to figure out which operands (environment included) reach the heap and at what level
-			for i, s := range v.Callee().escapeSummary() {
+			for i, s := range v.Func().escapeSummary() {
 				if s.heap != nil {
 					seeds = append(seeds, seed{valueNode(v.Args[i]), *s.heap})
 				}
@@ -249,7 +232,7 @@ func (f *Func) resultValues(i int) []*Value {
 	var vals []*Value
 	for v := range f.UnorderedValues() {
 		if v.Op == OpResult {
-			if k, ok := v.Value.(int); ok && k == i {
+			if v.Index() == i {
 				vals = append(vals, v)
 			}
 		}
@@ -444,7 +427,7 @@ func (f *Func) nearestDominatingBlocks() map[*Slot]*Block {
 	dom := computeDominators(f)
 	homes := make(map[*Slot]*Block)
 	for v := range f.UnorderedValues() {
-		s := v.Slot()
+		s := v.maybeSlot()
 		if s == nil {
 			continue
 		}
@@ -461,7 +444,7 @@ func (f *Func) nearestDominatingBlocks() map[*Slot]*Block {
 func (f *Func) SlotValues(s *Slot) iter.Seq[*Value] {
 	return func(yield func(*Value) bool) {
 		for v := range f.UnorderedValues() {
-			if v.Slot() == s && !yield(v) {
+			if v.maybeSlot() == s && !yield(v) {
 				return
 			}
 		}

@@ -48,17 +48,17 @@ func lowerComparison(v *Value, cmp, set Op) {
 
 	c := v.Block.Func.insertValueBefore(v, cmp, types.Flags(), v.Block)
 	c.setArgs(v.Args...)
-	v.setArgs(c)
-	v.Value = cond
 	v.Op = set
+	v.setArgs(c)
+	v.setCond(cond)
 }
 
 func lowerBranch(b *Block) {
 	set := b.Control[0]
-	cond := set.Cond()
-	if cond == CondNone || set.Block != b {
+	if set.auxKind() != auxCond || set.Block != b {
 		return
 	}
+	cond := set.Cond()
 
 	cmp := set.Args[0]
 	flags := cmp

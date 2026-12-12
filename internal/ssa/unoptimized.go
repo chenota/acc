@@ -95,7 +95,7 @@ func (b *builder) bindParams(params []*ir.Node) {
 	incomingValues := make([]*Value, len(incomingTypes))
 	for i, t := range incomingTypes {
 		v := b.targetFunc.appendValue(OpParam, t, b.currentBlock)
-		v.Value = i
+		v.setIndex(i)
 		incomingValues[i] = v
 	}
 
@@ -209,9 +209,8 @@ func (b *builder) genReturnValue(e *ir.Node) error {
 func (b *builder) genResults(n *ir.Node, vals []*Value) error {
 	var results []*Value
 	for i, val := range vals {
-		// results store their index in the value slot, the same way parameters do
 		res := b.targetFunc.appendValue(OpResult, val.Type, b.currentBlock)
-		res.Value = i
+		res.setIndex(i)
 		res.setArgs(val)
 		results = append(results, res)
 	}
@@ -354,8 +353,8 @@ func (b *builder) genBool(e *ir.Node) (*Value, error) {
 }
 
 func (b *builder) genBoolLiteral(v bool) *Value {
-	boolVal := b.targetFunc.appendValue(OpLiteral, types.Bool(), b.currentBlock)
-	boolVal.Value = v
+	boolVal := b.targetFunc.appendValue(OpConstBool, types.Bool(), b.currentBlock)
+	boolVal.setBool(v)
 	return boolVal
 }
 
@@ -388,7 +387,7 @@ func capturedByValue(lambda *ir.Node, sym *ir.Sym) bool {
 func (b *builder) genClosure(dest addr, expr *ir.Node, code *Func, lambda *ir.Node) error {
 	codeRef := b.targetFunc.appendValue(OpLabelAddr, types.UnitPointer(), b.currentBlock)
 	// TODO: I hate this OpLabelAddr must be made more generic
-	codeRef.Value = code
+	codeRef.setFunc(code)
 
 	envRef, err := b.genEnv(expr, lambda)
 	if err != nil {
@@ -403,7 +402,7 @@ func (b *builder) genClosure(dest addr, expr *ir.Node, code *Func, lambda *ir.No
 // genZero is a zero literal of the register-sized type t
 func (b *builder) genZero(t *types.Type) *Value {
 	v := b.targetFunc.appendValue(OpLiteral, t, b.currentBlock)
-	v.Value = int64(0)
+	v.setConst(0)
 	return v
 }
 
@@ -438,7 +437,7 @@ func (b *builder) genEnv(expr *ir.Node, lambda *ir.Node) (*Value, error) {
 	}
 
 	envRef := b.targetFunc.appendValue(OpLocalAddr, types.UnitPointer(), b.currentBlock)
-	envRef.Value = env.Slot
+	envRef.setSlot(env.Slot)
 
 	return envRef, nil
 }
@@ -447,7 +446,7 @@ func (b *builder) genBoxAddr(expr *ir.Node, sym *ir.Sym) (*Value, error) {
 	if slot, ok := b.vars[sym]; ok {
 		// shallow capture (variable lives in frame this closure is defined in), so grab from the stack
 		v := b.targetFunc.appendValue(OpLocalAddr, types.Pointer(sym.Type), b.currentBlock)
-		v.Value = slot
+		v.setSlot(slot)
 		return v, nil
 	}
 
@@ -740,14 +739,14 @@ func (b *builder) genRef(expr *ir.Node) (*Value, error) {
 
 		v := b.targetFunc.appendValue(OpFieldAddr, expr.Type, b.currentBlock)
 		v.setArgs(dest.Ptr)
-		v.Offset = dest.Offset
+		v.setOffset(dest.Offset)
 
 		return v, nil
 	}
 
 	v := b.targetFunc.appendValue(OpLocalAddr, expr.Type, b.currentBlock)
-	v.Value = dest.Slot
-	v.Offset = dest.Offset
+	v.setSlot(dest.Slot)
+	v.setOffset(dest.Offset)
 
 	return v, nil
 }
@@ -821,14 +820,14 @@ func (b *builder) genLoadFrom(dest addr, t *types.Type) *Value {
 
 	if dest.Slot != nil {
 		v := b.targetFunc.appendValue(OpStaticLoad, t, b.currentBlock)
-		v.Value = dest.Slot
-		v.Offset = dest.Offset
+		v.setSlot(dest.Slot)
+		v.setOffset(dest.Offset)
 		return v
 	}
 
 	v := b.targetFunc.appendValue(OpLoad, t, b.currentBlock)
 	v.setArgs(dest.Ptr)
-	v.Offset = dest.Offset
+	v.setOffset(dest.Offset)
 	return v
 }
 
@@ -840,14 +839,14 @@ func (b *builder) genStoreTo(dest addr, val *Value) {
 	if dest.Slot != nil {
 		v := b.targetFunc.appendValue(OpStaticStore, val.Type, b.currentBlock)
 		v.setArgs(val)
-		v.Value = dest.Slot
-		v.Offset = dest.Offset
+		v.setSlot(dest.Slot)
+		v.setOffset(dest.Offset)
 		return
 	}
 
 	v := b.targetFunc.appendValue(OpStore, val.Type, b.currentBlock)
 	v.setArgs(val, dest.Ptr)
-	v.Offset = dest.Offset
+	v.setOffset(dest.Offset)
 }
 
 // genArg evaluates arg into a flat list of atomic values
@@ -902,7 +901,7 @@ func (b *builder) genStaticCall(expr *ir.Node, callee *ir.Node) (*Value, error) 
 	}
 
 	v := b.targetFunc.appendValue(OpStaticCall, expr.Type, b.currentBlock)
-	v.Value = target
+	v.setFunc(target)
 	v.setArgs(argVals...)
 
 	return v, nil
@@ -952,9 +951,8 @@ func (b *builder) genCallResults(expr *ir.Node) ([]*Value, error) {
 
 	var vals []*Value
 	for i, leaf := range iterutil.Enumerate(iterutil.Second(expr.Type.Leaves())) {
-		// results store their index in the value slot
 		res := b.targetFunc.appendValue(OpCallResult, leaf, b.currentBlock)
-		res.Value = i
+		res.setIndex(i)
 		res.setArgs(call)
 		vals = append(vals, res)
 	}
@@ -1034,7 +1032,7 @@ func (b *builder) genInt(expr *ir.Node) (*Value, error) {
 		return nil, diagnostic.NewError(expr.Pos, "unknown integer type: %v", expr.Type)
 	}
 	v := b.targetFunc.appendValue(OpLiteral, expr.Type, b.currentBlock)
-	v.Value = fitInt(expr.Type, lowBits(expr.Val.(*big.Int)))
+	v.setConst(fitInt(expr.Type, lowBits(expr.Val.(*big.Int))))
 	return v, nil
 }
 
@@ -1068,7 +1066,7 @@ func (b *builder) genBop(expr *ir.Node) (*Value, error) {
 // genDivideCheck branches off to stop the program when divisor is zero
 func (b *builder) genDivideCheck(divisor *Value) {
 	zero := b.targetFunc.appendValue(OpLiteral, divisor.Type, b.currentBlock)
-	zero.Value = int64(0)
+	zero.setConst(0)
 
 	isZero := b.targetFunc.appendValue(OpEqual, types.Bool(), b.currentBlock)
 	isZero.setArgs(divisor, zero)

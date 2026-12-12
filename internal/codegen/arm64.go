@@ -440,22 +440,22 @@ func (arm64) value(e *emitter[ARM64Inst], v *ssa.Value) error {
 
 	switch v.Op {
 	case ssa.OpARM64MOVconst:
-		arm64MoveConstTo(e, size, v.Loc, arm64Literal(v))
+		arm64MoveConstTo(e, size, v.Loc, v.Const())
 	case ssa.OpStaticLoad:
 		s := v.Slot()
-		arm64Copy(e, size, v.Loc, ssa.NewMem(s.Loc.Reg, s.Loc.Offset+v.Offset))
+		arm64Copy(e, size, v.Loc, ssa.NewMem(s.Loc.Reg, s.Loc.Offset+v.Offset()))
 	case ssa.OpStaticStore:
 		s := v.Slot()
-		arm64Copy(e, size, ssa.NewMem(s.Loc.Reg, s.Loc.Offset+v.Offset), v.Args[0].Loc)
+		arm64Copy(e, size, ssa.NewMem(s.Loc.Reg, s.Loc.Offset+v.Offset()), v.Args[0].Loc)
 	case ssa.OpARM64LDR:
-		arm64Copy(e, size, v.Loc, ssa.NewMem(v.Args[0].Loc.Reg, v.Offset))
+		arm64Copy(e, size, v.Loc, ssa.NewMem(v.Args[0].Loc.Reg, v.Offset()))
 	case ssa.OpARM64STR:
-		arm64Copy(e, size, ssa.NewMem(v.Args[1].Loc.Reg, v.Offset), v.Args[0].Loc)
+		arm64Copy(e, size, ssa.NewMem(v.Args[1].Loc.Reg, v.Offset()), v.Args[0].Loc)
 	case ssa.OpARM64ADDslot:
 		s := v.Slot()
-		arm64AddConst(e, v.Loc.Reg, s.Loc.Reg, s.Loc.Offset+v.Offset)
+		arm64AddConst(e, v.Loc.Reg, s.Loc.Reg, s.Loc.Offset+v.Offset())
 	case ssa.OpARM64ADDconst:
-		arm64AddConst(e, v.Loc.Reg, v.Args[0].Loc.Reg, v.Offset)
+		arm64AddConst(e, v.Loc.Reg, v.Args[0].Loc.Reg, v.Offset())
 	case ssa.OpARM64ADD, ssa.OpARM64SUB, ssa.OpARM64MUL, ssa.OpARM64SDIV, ssa.OpARM64UDIV:
 		e.emit(ARM64Inst{Op: arm64BinaryOps[v.Op], Size: arm64RegSize(size), Args: [3]ARM64Operand{arm64Reg(v.Loc.Reg), arm64Reg(v.Args[0].Loc.Reg), arm64Reg(v.Args[1].Loc.Reg)}})
 	case ssa.OpARM64NEG:
@@ -476,11 +476,11 @@ func (arm64) value(e *emitter[ARM64Inst], v *ssa.Value) error {
 		e.emit(ARM64Inst{Op: ARM64CSET, Size: arm64RegSize(size), Args: [3]ARM64Operand{arm64Reg(v.Loc.Reg), arm64Cond(arm64Conds[v.Cond()])}})
 	case ssa.OpARM64EORconst:
 		// xors its operand with the constant lowering left in v
-		e.emit(ARM64Inst{Op: ARM64EOR, Size: arm64RegSize(size), Args: [3]ARM64Operand{arm64Reg(v.Loc.Reg), arm64Reg(v.Args[0].Loc.Reg), arm64Imm(v.Value.(int64))}})
+		e.emit(ARM64Inst{Op: ARM64EOR, Size: arm64RegSize(size), Args: [3]ARM64Operand{arm64Reg(v.Loc.Reg), arm64Reg(v.Args[0].Loc.Reg), arm64Imm(v.Const())}})
 	case ssa.OpARM64ADRP:
-		arm64SymAddr(e, v.Loc.Reg, e.funcLabel(v.Callee()))
+		arm64SymAddr(e, v.Loc.Reg, e.funcLabel(v.Func()))
 	case ssa.OpARM64BL:
-		e.emit(ARM64Inst{Op: ARM64BL, Args: [3]ARM64Operand{arm64Sym(e.funcLabel(v.Callee()))}})
+		e.emit(ARM64Inst{Op: ARM64BL, Args: [3]ARM64Operand{arm64Sym(e.funcLabel(v.Func()))}})
 	case ssa.OpARM64BLR:
 		// jumps to the code pointer the closure carries alongside its environment
 		e.emit(ARM64Inst{Op: ARM64BLR, Size: 8, Args: [3]ARM64Operand{arm64Reg(v.Args[0].Loc.Reg)}})
@@ -494,17 +494,6 @@ func (arm64) value(e *emitter[ARM64Inst], v *ssa.Value) error {
 		return fmt.Errorf("no code generator for op %s", v.Op)
 	}
 	return nil
-}
-
-// arm64Literal is the value a literal holds
-func arm64Literal(v *ssa.Value) int64 {
-	if b, ok := v.Value.(bool); ok {
-		if b {
-			return 1
-		}
-		return 0
-	}
-	return v.Value.(int64)
 }
 
 // arm64Copy moves size bytes from src to dst, wherever each of them lives

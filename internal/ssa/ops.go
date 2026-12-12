@@ -1,6 +1,10 @@
 package ssa
 
-import "github.com/chenota/acc/internal/target"
+import (
+	"fmt"
+
+	"github.com/chenota/acc/internal/target"
+)
 
 type Op int
 
@@ -10,10 +14,11 @@ const (
 	// high-level and target-agnostic ops
 
 	OpLiteral
+	OpConstBool
 	OpLoad
-	OpStaticLoad // reads the frame slot named in Value
+	OpStaticLoad // reads Offset into Slot
 	OpStore
-	OpStaticStore // writes Args[0] to the frame slot named in Value
+	OpStaticStore // writes Args[0] to Offset into Slot
 	OpAdd
 	OpSubtract
 	OpMultiply
@@ -28,16 +33,16 @@ const (
 	OpNot
 	OpConvert
 	OpCopy
-	OpStaticCall  // direct call to the function in Value
+	OpStaticCall  // direct call to Func
 	OpParam       // incoming function argument - more of a placeholder for a location than an acutal value in its own right
 	OpResult      // outgoing function result - the mirror of OpParam
 	OpCallResult  // incoming call result
-	OpLocalAddr   // address bound to a static stack slot
+	OpLocalAddr   // address at Offset into Slot
 	OpFieldAddr   // address at Offset from the pointer in Args[0]
 	OpClosurePtr  // incoming environment pointer the caller left in the context register
 	OpClosureCall // indirect call to the code pointer in Args[0], with its environment in Args[1] and ABI arguments after
 	OpUnit
-	OpLabelAddr // address bound to a label
+	OpLabelAddr // address of Func
 	OpPhi
 	OpTermiante // immediately terminates the program
 
@@ -52,16 +57,16 @@ const (
 	OpX64MOVSX    // Args[0] sign-extended to v's width
 	OpX64MOVZX    // Args[0] zero-extended to v's width
 	OpX64MOVLQZX  // the long in Args[0] zero-extended to a quad
-	OpX64XORconst // xor of Args[0] with the int64 in Value
+	OpX64XORconst // xor of Args[0] with Const
 	OpX64CMP      // compares Args[0] with Args[1], leaving the outcome in the flags
-	OpX64SETcc    // true when the flags in Args[0] satisfy the Cond in Value
+	OpX64SETcc    // true when the flags in Args[0] satisfy Cond
 	OpX64TEST     // ands Args[0] with itself, leaving whether it's zero in the flags
-	OpX64MOVconst // the constant in Value
+	OpX64MOVconst // Const
 	OpX64MOVload  // reads from Offset past the pointer in Args[0]
 	OpX64MOVstore // writes Args[0] to Offset past the pointer in Args[1]
-	OpX64LEAQslot // address at Offset into the frame slot in Value
+	OpX64LEAQslot // address at Offset into Slot
 	OpX64LEAQ     // address at Offset from the pointer in Args[0]
-	OpX64LEAQrip  // address of the function in Value
+	OpX64LEAQrip  // address of Func
 	OpX64CALLstatic
 	OpX64CALLclosure
 	OpX64UD2
@@ -80,24 +85,67 @@ const (
 	OpARM64UXTH     // the halfword in Args[0] zero-extended to v's width
 	OpARM64SXTW     // the word in Args[0] sign-extended to a doubleword
 	OpARM64UXTW     // the word in Args[0] zero-extended to a doubleword
-	OpARM64EORconst // xor of Args[0] with the int64 in Value
+	OpARM64EORconst // xor of Args[0] with Const
 	OpARM64CMP      // compares Args[0] with Args[1], leaving the outcome in the flags
-	OpARM64CSET     // true when the flags in Args[0] satisfy the Cond in Value
-	OpARM64MOVconst // the constant in Value
+	OpARM64CSET     // true when the flags in Args[0] satisfy Cond
+	OpARM64MOVconst // Const
 	OpARM64LDR      // reads from Offset past the pointer in Args[0]
 	OpARM64STR      // writes Args[0] to Offset past the pointer in Args[1]
-	OpARM64ADDslot  // address at Offset into the frame slot in Value
+	OpARM64ADDslot  // address at Offset into Slot
 	OpARM64ADDconst // address at Offset from the pointer in Args[0]
-	OpARM64ADRP     // address of the function in Value, an adrp of its page plus an add of the rest
+	OpARM64ADRP     // address of Func, an adrp of its page plus an add of the rest
 	OpARM64BL
 	OpARM64BLR
 	OpARM64BRK
 )
 
+type auxKind int
+
+const (
+	auxNone         auxKind = iota
+	auxConst                // auxInt is a constant
+	auxBool                 // auxInt is a bool, 0 or 1
+	auxIndex                // auxInt is a parameter or result index
+	auxOffset               // auxInt is a byte offset from the pointer operand
+	auxSlotOffset           // aux is a frame slot and auxInt is a byte offset into it
+	auxOptionalSlot         // aux is the slot the value waits in, if it has one
+	auxFunc                 // aux is a function
+	auxCond                 // auxInt is a Cond
+)
+
+func (k auxKind) String() string {
+	switch k {
+	case auxNone:
+		return "none"
+	case auxConst:
+		return "const"
+	case auxBool:
+		return "bool"
+	case auxIndex:
+		return "index"
+	case auxOffset:
+		return "offset"
+	case auxSlotOffset:
+		return "slot+offset"
+	case auxOptionalSlot:
+		return "optional slot"
+	case auxFunc:
+		return "func"
+	case auxCond:
+		return "cond"
+	}
+	return fmt.Sprintf("auxKind(%d)", int(k))
+}
+
+const variadic = -1
+
 // opInfo is a collection of properties of an operation
 type opInfo struct {
 	name string
 	reg  regInfo
+
+	args int     // how many operands it takes, or variadic
+	aux  auxKind // what it keeps in a value's aux fields
 
 	call             bool
 	closureCall      bool // code pointer and environment come before its arguments
@@ -128,90 +176,91 @@ var (
 var opcodeTable = [...]opInfo{
 	OpUnknown: {name: "Unknown"},
 
-	OpLiteral:      {name: "Literal", rematerializable: true, constant: true},
-	OpLoad:         {name: "Load"},
-	OpStaticLoad:   {name: "StaticLoad"},
-	OpStore:        {name: "Store", noResult: true},
-	OpStaticStore:  {name: "StaticStore", noResult: true},
-	OpAdd:          {name: "Add", binary: true, associative: true},
-	OpSubtract:     {name: "Subtract", binary: true},
-	OpMultiply:     {name: "Multiply", binary: true, associative: true},
-	OpDivide:       {name: "Divide", binary: true},
-	OpEqual:        {name: "Equal", cond: CondEQ},
-	OpNotEqual:     {name: "NotEqual", cond: CondNE},
-	OpLess:         {name: "Less", cond: CondLT},
-	OpLessEqual:    {name: "LessEqual", cond: CondLE},
-	OpGreater:      {name: "Greater", cond: CondGT},
-	OpGreaterEqual: {name: "GreaterEqual", cond: CondGE},
-	OpNegate:       {name: "Negate", unary: true},
-	OpNot:          {name: "Not", unary: true},
-	OpConvert:      {name: "Convert", unary: true},
-	OpCopy:         {name: "Copy"},
-	OpStaticCall:   {name: "StaticCall", call: true, noResult: true},
-	OpParam:        {name: "Param"},
-	OpResult:       {name: "Result", noResult: true},
-	OpCallResult:   {name: "CallResult"},
-	OpLocalAddr:    {name: "LocalAddr", rematerializable: true},
-	OpFieldAddr:    {name: "FieldAddr"},
+	OpLiteral:      {name: "Literal", aux: auxConst, rematerializable: true, constant: true},
+	OpConstBool:    {name: "ConstBool", aux: auxBool, rematerializable: true, constant: true},
+	OpLoad:         {name: "Load", args: 1, aux: auxOffset},
+	OpStaticLoad:   {name: "StaticLoad", aux: auxSlotOffset},
+	OpStore:        {name: "Store", args: 2, aux: auxOffset, noResult: true},
+	OpStaticStore:  {name: "StaticStore", args: 1, aux: auxSlotOffset, noResult: true},
+	OpAdd:          {name: "Add", args: 2, binary: true, associative: true},
+	OpSubtract:     {name: "Subtract", args: 2, binary: true},
+	OpMultiply:     {name: "Multiply", args: 2, binary: true, associative: true},
+	OpDivide:       {name: "Divide", args: 2, binary: true},
+	OpEqual:        {name: "Equal", args: 2, cond: CondEQ},
+	OpNotEqual:     {name: "NotEqual", args: 2, cond: CondNE},
+	OpLess:         {name: "Less", args: 2, cond: CondLT},
+	OpLessEqual:    {name: "LessEqual", args: 2, cond: CondLE},
+	OpGreater:      {name: "Greater", args: 2, cond: CondGT},
+	OpGreaterEqual: {name: "GreaterEqual", args: 2, cond: CondGE},
+	OpNegate:       {name: "Negate", args: 1, unary: true},
+	OpNot:          {name: "Not", args: 1, unary: true},
+	OpConvert:      {name: "Convert", args: 1, unary: true},
+	OpCopy:         {name: "Copy", args: 1},
+	OpStaticCall:   {name: "StaticCall", args: variadic, aux: auxFunc, call: true, noResult: true},
+	OpParam:        {name: "Param", aux: auxIndex},
+	OpResult:       {name: "Result", args: 1, aux: auxIndex, noResult: true},
+	OpCallResult:   {name: "CallResult", args: 1, aux: auxIndex},
+	OpLocalAddr:    {name: "LocalAddr", aux: auxSlotOffset, rematerializable: true},
+	OpFieldAddr:    {name: "FieldAddr", args: 1, aux: auxOffset},
 	OpClosurePtr:   {name: "ClosurePtr"},
-	OpClosureCall:  {name: "ClosureCall", call: true, closureCall: true, noResult: true},
+	OpClosureCall:  {name: "ClosureCall", args: variadic, call: true, closureCall: true, noResult: true},
 	OpUnit:         {name: "Unit"},
-	OpLabelAddr:    {name: "LabelAddr", rematerializable: true},
-	OpPhi:          {name: "Phi"},
+	OpLabelAddr:    {name: "LabelAddr", aux: auxFunc, rematerializable: true},
+	OpPhi:          {name: "Phi", args: variadic, aux: auxOptionalSlot},
 	OpTermiante:    {name: "Terminate", noResult: true},
 
-	OpX64ADD:  {name: "X64ADD", reg: regInfo{twoAddress: true}, clobberFlags: true},
-	OpX64SUB:  {name: "X64SUB", reg: regInfo{twoAddress: true}, clobberFlags: true},
-	OpX64IMUL: {name: "X64IMUL", reg: regInfo{twoAddress: true}, clobberFlags: true},
+	OpX64ADD:  {name: "X64ADD", args: 2, reg: regInfo{twoAddress: true}, clobberFlags: true},
+	OpX64SUB:  {name: "X64SUB", args: 2, reg: regInfo{twoAddress: true}, clobberFlags: true},
+	OpX64IMUL: {name: "X64IMUL", args: 2, reg: regInfo{twoAddress: true}, clobberFlags: true},
 	/*
 		NOTE TO SELF:
 
 		idiv divides rdx:rax by the divisor (arbitrary register), and leaves the quotient in rax and the remainder in rdx.
 		In codegen, this makes it important to sign-extend rax into rdx before dividing.
 	*/
-	OpX64IDIV:        {name: "X64IDIV", reg: divideRegs, clobberFlags: true},
-	OpX64DIV:         {name: "X64DIV", reg: divideRegs, clobberFlags: true},
-	OpX64NEG:         {name: "X64NEG", reg: regInfo{twoAddress: true}, clobberFlags: true},
-	OpX64MOVSX:       {name: "X64MOVSX"},
-	OpX64MOVZX:       {name: "X64MOVZX"},
-	OpX64MOVLQZX:     {name: "X64MOVLQZX"},
-	OpX64XORconst:    {name: "X64XORconst", reg: regInfo{twoAddress: true}, clobberFlags: true},
-	OpX64CMP:         {name: "X64CMP"},
-	OpX64SETcc:       {name: "X64SETcc"},
-	OpX64TEST:        {name: "X64TEST"},
-	OpX64MOVconst:    {name: "X64MOVconst", rematerializable: true, constant: true},
-	OpX64MOVload:     {name: "X64MOVload"},
-	OpX64MOVstore:    {name: "X64MOVstore", noResult: true},
-	OpX64LEAQslot:    {name: "X64LEAQslot", rematerializable: true},
-	OpX64LEAQ:        {name: "X64LEAQ"},
-	OpX64LEAQrip:     {name: "X64LEAQrip", rematerializable: true},
-	OpX64CALLstatic:  {name: "X64CALLstatic", call: true, noResult: true, clobberFlags: true},
-	OpX64CALLclosure: {name: "X64CALLclosure", call: true, closureCall: true, noResult: true, clobberFlags: true},
+	OpX64IDIV:        {name: "X64IDIV", args: 2, reg: divideRegs, clobberFlags: true},
+	OpX64DIV:         {name: "X64DIV", args: 2, reg: divideRegs, clobberFlags: true},
+	OpX64NEG:         {name: "X64NEG", args: 1, reg: regInfo{twoAddress: true}, clobberFlags: true},
+	OpX64MOVSX:       {name: "X64MOVSX", args: 1},
+	OpX64MOVZX:       {name: "X64MOVZX", args: 1},
+	OpX64MOVLQZX:     {name: "X64MOVLQZX", args: 1},
+	OpX64XORconst:    {name: "X64XORconst", args: 1, aux: auxConst, reg: regInfo{twoAddress: true}, clobberFlags: true},
+	OpX64CMP:         {name: "X64CMP", args: 2},
+	OpX64SETcc:       {name: "X64SETcc", args: 1, aux: auxCond},
+	OpX64TEST:        {name: "X64TEST", args: 1},
+	OpX64MOVconst:    {name: "X64MOVconst", aux: auxConst, rematerializable: true, constant: true},
+	OpX64MOVload:     {name: "X64MOVload", args: 1, aux: auxOffset},
+	OpX64MOVstore:    {name: "X64MOVstore", args: 2, aux: auxOffset, noResult: true},
+	OpX64LEAQslot:    {name: "X64LEAQslot", aux: auxSlotOffset, rematerializable: true},
+	OpX64LEAQ:        {name: "X64LEAQ", args: 1, aux: auxOffset},
+	OpX64LEAQrip:     {name: "X64LEAQrip", aux: auxFunc, rematerializable: true},
+	OpX64CALLstatic:  {name: "X64CALLstatic", args: variadic, aux: auxFunc, call: true, noResult: true, clobberFlags: true},
+	OpX64CALLclosure: {name: "X64CALLclosure", args: variadic, call: true, closureCall: true, noResult: true, clobberFlags: true},
 	OpX64UD2:         {name: "X64UD2", noResult: true},
 
-	OpARM64ADD:      {name: "ARM64ADD"},
-	OpARM64SUB:      {name: "ARM64SUB"},
-	OpARM64MUL:      {name: "ARM64MUL"},
-	OpARM64SDIV:     {name: "ARM64SDIV"},
-	OpARM64UDIV:     {name: "ARM64UDIV"},
-	OpARM64NEG:      {name: "ARM64NEG"},
-	OpARM64SXTB:     {name: "ARM64SXTB"},
-	OpARM64SXTH:     {name: "ARM64SXTH"},
-	OpARM64UXTB:     {name: "ARM64UXTB"},
-	OpARM64UXTH:     {name: "ARM64UXTH"},
-	OpARM64SXTW:     {name: "ARM64SXTW"},
-	OpARM64UXTW:     {name: "ARM64UXTW"},
-	OpARM64EORconst: {name: "ARM64EORconst"},
-	OpARM64CMP:      {name: "ARM64CMP"},
-	OpARM64CSET:     {name: "ARM64CSET"},
-	OpARM64MOVconst: {name: "ARM64MOVconst", rematerializable: true, constant: true},
-	OpARM64LDR:      {name: "ARM64LDR"},
-	OpARM64STR:      {name: "ARM64STR", noResult: true},
-	OpARM64ADDslot:  {name: "ARM64ADDslot", rematerializable: true},
-	OpARM64ADDconst: {name: "ARM64ADDconst"},
-	OpARM64ADRP:     {name: "ARM64ADRP", rematerializable: true},
-	OpARM64BL:       {name: "ARM64BL", call: true, noResult: true, clobberFlags: true},
-	OpARM64BLR:      {name: "ARM64BLR", call: true, closureCall: true, noResult: true, clobberFlags: true},
+	OpARM64ADD:      {name: "ARM64ADD", args: 2},
+	OpARM64SUB:      {name: "ARM64SUB", args: 2},
+	OpARM64MUL:      {name: "ARM64MUL", args: 2},
+	OpARM64SDIV:     {name: "ARM64SDIV", args: 2},
+	OpARM64UDIV:     {name: "ARM64UDIV", args: 2},
+	OpARM64NEG:      {name: "ARM64NEG", args: 1},
+	OpARM64SXTB:     {name: "ARM64SXTB", args: 1},
+	OpARM64SXTH:     {name: "ARM64SXTH", args: 1},
+	OpARM64UXTB:     {name: "ARM64UXTB", args: 1},
+	OpARM64UXTH:     {name: "ARM64UXTH", args: 1},
+	OpARM64SXTW:     {name: "ARM64SXTW", args: 1},
+	OpARM64UXTW:     {name: "ARM64UXTW", args: 1},
+	OpARM64EORconst: {name: "ARM64EORconst", args: 1, aux: auxConst},
+	OpARM64CMP:      {name: "ARM64CMP", args: 2},
+	OpARM64CSET:     {name: "ARM64CSET", args: 1, aux: auxCond},
+	OpARM64MOVconst: {name: "ARM64MOVconst", aux: auxConst, rematerializable: true, constant: true},
+	OpARM64LDR:      {name: "ARM64LDR", args: 1, aux: auxOffset},
+	OpARM64STR:      {name: "ARM64STR", args: 2, aux: auxOffset, noResult: true},
+	OpARM64ADDslot:  {name: "ARM64ADDslot", aux: auxSlotOffset, rematerializable: true},
+	OpARM64ADDconst: {name: "ARM64ADDconst", args: 1, aux: auxOffset},
+	OpARM64ADRP:     {name: "ARM64ADRP", aux: auxFunc, rematerializable: true},
+	OpARM64BL:       {name: "ARM64BL", args: variadic, aux: auxFunc, call: true, noResult: true, clobberFlags: true},
+	OpARM64BLR:      {name: "ARM64BLR", args: variadic, call: true, closureCall: true, noResult: true, clobberFlags: true},
 	OpARM64BRK:      {name: "ARM64BRK", noResult: true},
 }
 
@@ -221,4 +270,111 @@ func (o Op) info() *opInfo {
 
 func (o Op) String() string {
 	return o.info().name
+}
+
+func (v *Value) auxKind() auxKind {
+	return v.Op.info().aux
+}
+
+func (v *Value) mustAux(kinds ...auxKind) {
+	for _, k := range kinds {
+		if v.auxKind() == k {
+			return
+		}
+	}
+	panic(fmt.Sprintf("v%d: op %s keeps %s aux, not %v", v.Id, v.Op, v.auxKind(), kinds))
+}
+
+func (v *Value) Const() int64 {
+	v.mustAux(auxConst)
+	return v.auxInt
+}
+
+func (v *Value) ConstBool() bool {
+	v.mustAux(auxBool)
+	return v.auxInt != 0
+}
+
+// Index is which parameter or result v stands for
+func (v *Value) Index() int {
+	v.mustAux(auxIndex)
+	return int(v.auxInt)
+}
+
+// Offset is the byte offset v addresses from its slot or pointer operand
+func (v *Value) Offset() int {
+	v.mustAux(auxOffset, auxSlotOffset)
+	return int(v.auxInt)
+}
+
+// Func is the function v calls or takes the address of
+func (v *Value) Func() *Func {
+	v.mustAux(auxFunc)
+	return v.aux.(*Func)
+}
+
+func (v *Value) Slot() *Slot {
+	v.mustAux(auxSlotOffset)
+	return v.aux.(*Slot)
+}
+
+// maybeSlot is v's slot, or nil if it has none, including a phi that waits in a register
+func (v *Value) maybeSlot() *Slot {
+	s, _ := v.aux.(*Slot)
+	return s
+}
+
+func (v *Value) Cond() Cond {
+	v.mustAux(auxCond)
+	return Cond(v.auxInt)
+}
+
+func (v *Value) setConst(c int64) {
+	v.mustAux(auxConst)
+	v.auxInt = c
+}
+
+func (v *Value) setBool(b bool) {
+	v.mustAux(auxBool)
+	v.auxInt = 0
+	if b {
+		v.auxInt = 1
+	}
+}
+
+func (v *Value) setIndex(i int) {
+	v.mustAux(auxIndex)
+	v.auxInt = int64(i)
+}
+
+func (v *Value) setOffset(offset int) {
+	v.mustAux(auxOffset, auxSlotOffset)
+	v.auxInt = int64(offset)
+}
+
+func (v *Value) setSlot(s *Slot) {
+	v.mustAux(auxSlotOffset, auxOptionalSlot)
+	v.aux = s
+}
+
+func (v *Value) setFunc(f *Func) {
+	v.mustAux(auxFunc)
+	v.aux = f
+}
+
+func (v *Value) setCond(c Cond) {
+	v.mustAux(auxCond)
+	v.auxInt = int64(c)
+}
+
+func (v *Value) copyAux(a *Value) {
+	v.mustAux(a.auxKind())
+	v.aux, v.auxInt = a.aux, a.auxInt
+}
+
+func (v *Value) reset(op Op) {
+	v.Op = op
+	v.setArgs()
+	v.aux = nil
+	v.auxInt = 0
 }

@@ -42,6 +42,9 @@ func verify(f *Func) error {
 	if err := verifyValues(f); err != nil {
 		return err
 	}
+	if err := verifyShapes(f); err != nil {
+		return err
+	}
 	if err := verifyFlags(f); err != nil {
 		return err
 	}
@@ -180,7 +183,7 @@ func verifyValues(f *Func) error {
 			if v.Block != b {
 				return fmt.Errorf("v%d sits in block %d but thinks it's in %s", v.Id, b.Id, blockName(v.Block))
 			}
-			if s := v.Slot(); s != nil && !slices.Contains(f.Slots, s) {
+			if s := v.maybeSlot(); s != nil && !slices.Contains(f.Slots, s) {
 				return fmt.Errorf("v%d names a slot the function doesn't have", v.Id)
 			}
 			sites[v] = site{block: b, index: i}
@@ -242,6 +245,92 @@ func verifyValues(f *Func) error {
 		}
 	}
 
+	return nil
+}
+
+// verifyShapes checks that every value has as many operands as its op takes, and only the aux its op keeps
+func verifyShapes(f *Func) error {
+	for v := range f.UnorderedValues() {
+		info := v.Op.info()
+		if info.args != variadic && len(v.Args) != info.args {
+			return fmt.Errorf("v%d: %s takes %d operands, not %d", v.Id, v.Op, info.args, len(v.Args))
+		}
+		if err := verifyAux(v); err != nil {
+			return fmt.Errorf("v%d: %s keeps %s aux: %w", v.Id, v.Op, info.aux, err)
+		}
+	}
+	return nil
+}
+
+// verifyAux checks that v's aux fields hold what its op's aux kind says they do
+func verifyAux(v *Value) error {
+	var (
+		usesInt bool
+		slot    bool // aux holds a slot, which can be nil
+		fn      bool // aux holds a non-nil function
+	)
+	switch v.auxKind() {
+	case auxNone:
+	case auxConst:
+		usesInt = true
+		if v.Op == OpLiteral && v.Type.IsBool() {
+			return fmt.Errorf("bool literal should be a ConstBool")
+		}
+		if v.Type.IsBool() && v.auxInt != 0 && v.auxInt != 1 {
+			return fmt.Errorf("bool constant %d is neither 0 nor 1", v.auxInt)
+		}
+		if v.Type.IsConcreteNumeric() && fitInt(v.Type, v.auxInt) != v.auxInt {
+			return fmt.Errorf("constant %d doesn't fit in %s", v.auxInt, v.Type)
+		}
+	case auxBool:
+		usesInt = true
+		if v.auxInt != 0 && v.auxInt != 1 {
+			return fmt.Errorf("bool %d is neither 0 nor 1", v.auxInt)
+		}
+	case auxIndex:
+		usesInt = true
+		if v.auxInt < 0 {
+			return fmt.Errorf("negative index %d", v.auxInt)
+		}
+	case auxOffset:
+		usesInt = true
+	case auxSlotOffset:
+		usesInt, slot = true, true
+		if v.maybeSlot() == nil {
+			return fmt.Errorf("no slot")
+		}
+	case auxOptionalSlot:
+		slot = true
+	case auxFunc:
+		fn = true
+		if _, ok := v.aux.(*Func); !ok {
+			return fmt.Errorf("no function")
+		}
+	case auxCond:
+		usesInt = true
+		if c := Cond(v.auxInt); c <= CondNone || c > CondUGE {
+			return fmt.Errorf("invalid cond %d", v.auxInt)
+		}
+	default:
+		return fmt.Errorf("unknown aux kind")
+	}
+
+	if !usesInt && v.auxInt != 0 {
+		return fmt.Errorf("stray integer %d", v.auxInt)
+	}
+	switch v.aux.(type) {
+	case nil:
+	case *Slot:
+		if !slot {
+			return fmt.Errorf("stray slot")
+		}
+	case *Func:
+		if !fn {
+			return fmt.Errorf("stray function")
+		}
+	default:
+		return fmt.Errorf("unexpected aux of type %T", v.aux)
+	}
 	return nil
 }
 
@@ -350,27 +439,30 @@ func computeOrigins(f *Func) map[*Value]*Value {
 	}
 	for v := range f.UnorderedValues() {
 		if waitsInSlot(v) {
-			spilled[v.Slot()] = v
+			spilled[v.maybeSlot()] = v
 		}
 	}
 
 	type constant struct {
 		op     Op
-		value  any
-		offset int
+		aux    any
+		auxInt int64
 	}
 	constants := make(map[constant]*Value)
 
 	var origin func(v *Value) *Value
 	origin = func(v *Value) *Value {
 		if v.Rematerializable() {
-			key := constant{v.Op, v.Value, v.Offset}
+			key := constant{v.Op, v.aux, v.auxInt}
 			if _, ok := constants[key]; !ok {
 				constants[key] = v
 			}
 			return constants[key]
 		}
-		if a := spilled[v.Slot()]; v.Op == OpStaticLoad && a != nil {
+		if v.Op != OpStaticLoad {
+			return v
+		}
+		if a := spilled[v.Slot()]; a != nil {
 			return origin(a)
 		}
 		return v

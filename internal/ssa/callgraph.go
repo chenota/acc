@@ -30,8 +30,8 @@ func calleeFirst(funcs []*Func) [][]*Func {
 func staticCallees(f *Func) []*Func {
 	var callees []*Func
 	for v := range f.OrderedValues() {
-		if v.Op == OpStaticCall && !slices.Contains(callees, v.Callee()) {
-			callees = append(callees, v.Callee())
+		if v.Op == OpStaticCall && !slices.Contains(callees, v.Func()) {
+			callees = append(callees, v.Func())
 		}
 	}
 	return callees

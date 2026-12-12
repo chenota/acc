@@ -114,7 +114,7 @@ func TestGenSsa_FoldsToLiteral(t *testing.T) {
 			ret := requireReturned(t, f.Entry)
 			assert.Equal(t, OpX64MOVconst, ret.Op)
 			assert.Equal(t, types.Int(), ret.Type)
-			assert.Equal(t, tt.want, ret.Value)
+			assert.Equal(t, tt.want, ret.Const())
 
 			// mem2reg promotes everything, so no memory operations survive and layout has no slot left to keep
 			assert.Empty(t, findValues(f.Entry.Values, OpStaticLoad), "loads should be promoted away")
@@ -213,16 +213,31 @@ func TestGenSsa_BoolFoldsToLiteral(t *testing.T) {
 			src:  `fun f () -> bool { let x = 3; let y = 3; return x == y; }`,
 			want: true,
 		},
+		{
+			name: "uint64 ordering is unsigned",
+			src:  `fun f () -> bool { let x uint64 = 18446744073709551615; return x > 1; }`,
+			want: true,
+		},
+		{
+			name: "narrow ordering is signed",
+			src:  `fun f () -> bool { let x int8 = -1; return x < 0; }`,
+			want: true,
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			f := requireFunc(t, requireBuildSSA(t, tt.src), "f")
+			f := requireFuncAfterStage(t, tt.src, "f", "constFold")
 
-			ret := requireReturned(t, f.Entry)
-			assert.Equal(t, OpX64MOVconst, ret.Op)
+			// nothing has placed the result in its register yet, so it reads the folded value directly
+			require.Len(t, f.Entry.Control, 1)
+			result := f.Entry.Control[0]
+			require.Equal(t, OpResult, result.Op)
+			require.Len(t, result.Args, 1)
+			ret := result.Args[0]
+			assert.Equal(t, OpConstBool, ret.Op)
 			assert.Equal(t, types.Bool(), ret.Type)
-			assert.Equal(t, tt.want, ret.Value)
+			assert.Equal(t, tt.want, ret.ConstBool())
 		})
 	}
 }
@@ -233,7 +248,7 @@ func TestGenSsa_IntWidthFoldsToLiteral(t *testing.T) {
 		name string
 		src  string
 		typ  *types.Type
-		want any
+		want int64
 	}{
 		{
 			name: "narrow literal",
@@ -291,18 +306,6 @@ func TestGenSsa_IntWidthFoldsToLiteral(t *testing.T) {
 			typ:  types.Int8(),
 			want: int64(-5),
 		},
-		{
-			name: "uint64 ordering is unsigned",
-			src:  `fun f () -> bool { let x uint64 = 18446744073709551615; return x > 1; }`,
-			typ:  types.Bool(),
-			want: true,
-		},
-		{
-			name: "narrow ordering is signed",
-			src:  `fun f () -> bool { let x int8 = -1; return x < 0; }`,
-			typ:  types.Bool(),
-			want: true,
-		},
 	}
 
 	for _, tt := range tests {
@@ -312,7 +315,7 @@ func TestGenSsa_IntWidthFoldsToLiteral(t *testing.T) {
 			ret := requireReturned(t, requireOnlyBlock(t, f, BlockRet))
 			assert.Equal(t, OpX64MOVconst, ret.Op)
 			assert.True(t, types.Equal(tt.typ, ret.Type))
-			assert.Equal(t, tt.want, ret.Value)
+			assert.Equal(t, tt.want, ret.Const())
 		})
 	}
 }
@@ -322,7 +325,7 @@ func TestGenSsa_CastFoldsToLiteral(t *testing.T) {
 		name string
 		src  string
 		typ  *types.Type
-		want any
+		want int64
 	}{
 		{
 			name: "narrowing keeps the low bits",
@@ -376,7 +379,7 @@ func TestGenSsa_CastFoldsToLiteral(t *testing.T) {
 			ret := requireReturned(t, requireOnlyBlock(t, f, BlockRet))
 			assert.Equal(t, OpX64MOVconst, ret.Op)
 			assert.True(t, types.Equal(tt.typ, ret.Type))
-			assert.Equal(t, tt.want, ret.Value)
+			assert.Equal(t, tt.want, ret.Const())
 		})
 	}
 }
@@ -430,8 +433,8 @@ func TestGenSsa_Comparison_ProducesBoolFromOperands(t *testing.T) {
 
 			// operands keep their order, since every comparison but equality is asymmetric
 			require.Len(t, cmp.Args, 2)
-			assert.Equal(t, 0, throughCopies(cmp.Args[0]).Value, "left operand is the first parameter")
-			assert.Equal(t, 1, throughCopies(cmp.Args[1]).Value, "right operand is the second parameter")
+			assert.Equal(t, 0, throughCopies(cmp.Args[0]).Index(), "left operand is the first parameter")
+			assert.Equal(t, 1, throughCopies(cmp.Args[1]).Index(), "right operand is the second parameter")
 		})
 	}
 }
@@ -466,10 +469,10 @@ func TestGenSsa_Divide_StopsOnZeroDivisor(t *testing.T) {
 			cmp := f.Entry.Control[0]
 			require.Equal(t, OpX64CMP, cmp.Op)
 			require.Len(t, cmp.Args, 2)
-			assert.Equal(t, 1, throughCopies(cmp.Args[0]).Value, "the divisor is the second parameter")
+			assert.Equal(t, 1, throughCopies(cmp.Args[0]).Index(), "the divisor is the second parameter")
 			zero := throughCopies(cmp.Args[1])
 			assert.Equal(t, OpX64MOVconst, zero.Op)
-			assert.Equal(t, int64(0), zero.Value)
+			assert.Equal(t, int64(0), zero.Const())
 
 			// a zero divisor reaches a trap that stops the program, and nothing after it
 			fail := f.Entry.Successors[0]
@@ -588,8 +591,8 @@ func TestLower_ComparisonReadsFlagsOfMachineCompare(t *testing.T) {
 			assert.True(t, types.Equal(types.Flags(), cmp.Type))
 			assert.False(t, cmp.NeedsRegister(), "the flags live outside every register")
 			require.Len(t, cmp.Args, 2)
-			assert.Equal(t, 0, throughCopies(cmp.Args[0]).Value, "left operand is the first parameter")
-			assert.Equal(t, 1, throughCopies(cmp.Args[1]).Value, "right operand is the second parameter")
+			assert.Equal(t, 0, throughCopies(cmp.Args[0]).Index(), "left operand is the first parameter")
+			assert.Equal(t, 1, throughCopies(cmp.Args[1]).Index(), "right operand is the second parameter")
 		})
 	}
 }
@@ -617,8 +620,8 @@ func TestLower_BranchReadsFlagsOfItsComparison(t *testing.T) {
 			cmp := f.Entry.Control[0]
 			assert.Equal(t, tt.cmp, cmp.Op)
 			require.Len(t, cmp.Args, 2)
-			assert.Equal(t, 0, throughCopies(cmp.Args[0]).Value, "left operand is the first parameter")
-			assert.Equal(t, 1, throughCopies(cmp.Args[1]).Value, "right operand is the second parameter")
+			assert.Equal(t, 0, throughCopies(cmp.Args[0]).Index(), "left operand is the first parameter")
+			assert.Equal(t, 1, throughCopies(cmp.Args[1]).Index(), "right operand is the second parameter")
 
 			assert.Empty(t, findValues(slices.Collect(f.OrderedValues()), tt.set), "nothing reads the bool out of the flags")
 		})
@@ -677,7 +680,7 @@ func TestLower_BoolBranchTestsTheBool(t *testing.T) {
 	require.Len(t, test.Args, 1)
 	param := throughCopies(test.Args[0])
 	assert.Equal(t, OpParam, param.Op)
-	assert.Equal(t, 0, param.Value)
+	assert.Equal(t, 0, param.Index())
 }
 
 // TestLower_ARM64BoolBranchStaysOnItsRegister covers arm64 leaving a branch on a bool that isn't a comparison of its
@@ -698,7 +701,7 @@ func TestLower_ARM64BoolBranchStaysOnItsRegister(t *testing.T) {
 			require.Len(t, f.Entry.Control, 1)
 			param := throughCopies(f.Entry.Control[0])
 			assert.Equal(t, OpParam, param.Op)
-			assert.Equal(t, 0, param.Value)
+			assert.Equal(t, 0, param.Index())
 		})
 	}
 }
@@ -736,7 +739,7 @@ func TestBranchFold_NegationFlipsTheBranch(t *testing.T) {
 			require.Equal(t, OpPhi, phi.Op)
 			i := slices.Index(merge.Predecessors, arm)
 			require.GreaterOrEqual(t, i, 0)
-			assert.Equal(t, int64(1), throughCopies(phi.Args[i]).Value)
+			assert.Equal(t, int64(1), throughCopies(phi.Args[i]).Const())
 		})
 	}
 }
@@ -788,7 +791,7 @@ func TestBranchFold_ConstantConditionTakesOneArm(t *testing.T) {
 		{"true", func(t *testing.T, v *Value) { assert.Equal(t, OpParam, v.Op, "the consequent returns x") }},
 		{"false", func(t *testing.T, v *Value) {
 			assert.Equal(t, OpX64MOVconst, v.Op)
-			assert.Equal(t, int64(2), v.Value, "the alternative returns 2")
+			assert.Equal(t, int64(2), v.Const(), "the alternative returns 2")
 		}},
 	}
 
@@ -864,7 +867,7 @@ func TestBranchFold_PhiKeepsTheOperandsOfEdgesLeft(t *testing.T) {
 		if p == branch.Successors[0] {
 			want = 1
 		}
-		assert.Equal(t, want, throughCopies(phi.Args[i]).Value, "operand %d", i)
+		assert.Equal(t, want, throughCopies(phi.Args[i]).Const(), "operand %d", i)
 	}
 }
 
@@ -936,13 +939,13 @@ func TestLower_NarrowDivideExtendsItsOperands(t *testing.T) {
 			assert.Equal(t, tt.ext, dividend.Op)
 			assert.True(t, types.Equal(tt.typ, dividend.Type))
 			require.Len(t, dividend.Args, 1)
-			assert.Equal(t, 0, throughCopies(dividend.Args[0]).Value, "the dividend extends the first parameter")
+			assert.Equal(t, 0, throughCopies(dividend.Args[0]).Index(), "the dividend extends the first parameter")
 
 			divisor := throughCopies(div.Args[1])
 			assert.Equal(t, tt.ext, divisor.Op)
 			assert.True(t, types.Equal(tt.typ, divisor.Type))
 			require.Len(t, divisor.Args, 1)
-			assert.Equal(t, 1, throughCopies(divisor.Args[0]).Value, "the divisor extends the second parameter")
+			assert.Equal(t, 1, throughCopies(divisor.Args[0]).Index(), "the divisor extends the second parameter")
 		})
 	}
 }
@@ -977,13 +980,13 @@ func TestLower_ARM64NarrowComparisonExtendsItsOperands(t *testing.T) {
 			assert.Equal(t, tt.ext, left.Op)
 			assert.True(t, types.Equal(tt.typ, left.Type))
 			require.Len(t, left.Args, 1)
-			assert.Equal(t, 0, throughCopies(left.Args[0]).Value, "the left operand extends the first parameter")
+			assert.Equal(t, 0, throughCopies(left.Args[0]).Index(), "the left operand extends the first parameter")
 
 			right := throughCopies(cmp.Args[1])
 			assert.Equal(t, tt.ext, right.Op)
 			assert.True(t, types.Equal(tt.typ, right.Type))
 			require.Len(t, right.Args, 1)
-			assert.Equal(t, 1, throughCopies(right.Args[0]).Value, "the right operand extends the second parameter")
+			assert.Equal(t, 1, throughCopies(right.Args[0]).Index(), "the right operand extends the second parameter")
 		})
 	}
 }
@@ -1179,7 +1182,7 @@ func TestLower_TrapBecomesMachineOp(t *testing.T) {
 func TestLower_NotFlipsTheLowBit(t *testing.T) {
 	f := requireFunc(t, requireBuildSSA(t, `fun f (a bool) -> bool { return !a; }`), "f")
 
-	assert.Equal(t, int64(1), requireReturned(t, f.Entry).Value)
+	assert.Equal(t, int64(1), requireReturned(t, f.Entry).Const())
 }
 
 func TestConstFold_BranchConditionIsKept(t *testing.T) {
@@ -1192,8 +1195,8 @@ func TestConstFold_BranchConditionIsKept(t *testing.T) {
 	require.Equal(t, BlockIf, f.Entry.Kind)
 	require.Len(t, f.Entry.Control, 1, "the branch keeps its condition")
 	cond := f.Entry.Control[0]
-	assert.Equal(t, OpLiteral, cond.Op)
-	assert.Equal(t, false, cond.Value)
+	assert.Equal(t, OpConstBool, cond.Op)
+	assert.False(t, cond.ConstBool())
 	assert.GreaterOrEqual(t, f.Entry.indexOf(cond), 0, "the condition is still in the entry block")
 }
 
@@ -1213,7 +1216,7 @@ func TestLowerCalls_ResultAndClobbers(t *testing.T) {
 	f := requireFunc(t, funcs, "main")
 	callResults := findValues(f.Entry.Values, OpCallResult)
 	require.Len(t, callResults, 1)
-	assert.Equal(t, 0, callResults[0].Value)
+	assert.Equal(t, 0, callResults[0].Index())
 	assert.Equal(t, LocRegister, callResults[0].Loc.Kind)
 	assert.Equal(t, testTarget.Results[0], callResults[0].Loc.Reg)
 	require.Len(t, callResults[0].Args, 1)
@@ -1386,10 +1389,9 @@ func TestGenSsa_Ref_KeepsAddressedSlotInFrame(t *testing.T) {
 	assert.Equal(t, LocRegister, addrs[0].Loc.Kind)
 	assert.Empty(t, addrs[0].Args, "a slot address takes no operand")
 
-	// an indirect load carries its address as an operand and names no slot
+	// an indirect load carries its address as an operand
 	ret := requireReturned(t, f.Entry)
 	require.Equal(t, OpX64MOVload, ret.Op)
-	assert.Nil(t, ret.Slot())
 	require.Len(t, ret.Args, 1)
 	assert.Same(t, addrs[0], ret.Args[0])
 	assert.True(t, types.Equal(types.Int(), ret.Type))
@@ -1403,10 +1405,9 @@ func TestGenSsa_Deref_AssignmentStoresThroughPointer(t *testing.T) {
 	require.Len(t, stores, 1)
 	store := stores[0]
 
-	assert.Nil(t, store.Slot())
 	require.Len(t, store.Args, 2)
 	assert.Equal(t, OpX64MOVconst, store.Args[0].Op)
-	assert.Equal(t, int64(20), store.Args[0].Value)
+	assert.Equal(t, int64(20), store.Args[0].Const())
 	assert.Equal(t, OpX64LEAQslot, store.Args[1].Op)
 
 	// a store produces nothing, so it never claims a register
@@ -1475,8 +1476,8 @@ func TestGenSsa_UnitFunction_CallStatement(t *testing.T) {
 	assert.Nil(t, g.Entry.Control)
 
 	call := requireCall(t, funcs, "g")
-	require.NotNil(t, call.Callee())
-	assert.Equal(t, "f", call.Callee().Name())
+	require.NotNil(t, call.Func())
+	assert.Equal(t, "f", call.Func().Name())
 	assert.Empty(t, call.Args)
 	assert.True(t, types.Equal(types.Unit(), call.Type))
 }
@@ -1675,7 +1676,7 @@ func TestLowerCallResults_OverflowResultReadFromMemory(t *testing.T) {
 	require.Len(t, callResults, 3)
 
 	for i, result := range callResults {
-		assert.Equal(t, i, result.Value)
+		assert.Equal(t, i, result.Index())
 		require.Len(t, result.Args, 1)
 		assert.Same(t, call, result.Args[0])
 	}
@@ -1826,7 +1827,7 @@ func TestUnoptimized_Nil(t *testing.T) {
 	require.Len(t, literals, 1)
 
 	// nil is an ordinary zero literal of the pointer it stands for
-	assert.Equal(t, int64(0), literals[0].Value)
+	assert.Equal(t, int64(0), literals[0].Const())
 	assert.True(t, types.Equal(types.Pointer(types.Int()), literals[0].Type))
 }
 
@@ -2061,7 +2062,7 @@ func requireResult(t *testing.T, b *Block, i int) *Value {
 	result := b.Control[i]
 
 	require.Equal(t, OpResult, result.Op, "a returning block must control its results")
-	require.Equal(t, i, result.Value, "a result carries the index of the register it lands in")
+	require.Equal(t, i, result.Index(), "a result carries the index of the register it lands in")
 	require.False(t, result.NeedsRegister(), "a result names its register without occupying one")
 	require.Len(t, result.Args, 1)
 
@@ -2174,7 +2175,7 @@ func requireAllocate(t *testing.T, f *Func) *Value {
 func findAllocations(f *Func) []*Value {
 	var result []*Value
 	for v := range f.UnorderedValues() {
-		if v.Op == OpX64CALLstatic && v.Callee() == Alloc {
+		if v.Op == OpX64CALLstatic && v.Func() == Alloc {
 			result = append(result, v)
 		}
 	}
@@ -2204,7 +2205,7 @@ func TestGenSsa_Closure_ImmutableCaptureIsCopied(t *testing.T) {
 	// nothing ever writes x, so the only field holds a copy of its value and x needs no storage of its own
 	capture := requireStoredAt(t, f, env, 0)
 	require.Equal(t, OpX64MOVconst, capture.Op)
-	assert.Equal(t, int64(10), capture.Value)
+	assert.Equal(t, int64(10), capture.Const())
 	assert.Nil(t, slotNamed(f, "x"))
 
 	// the caller leaves the environment in the context register, so that is where it is read from
@@ -2216,7 +2217,7 @@ func TestGenSsa_Closure_ImmutableCaptureIsCopied(t *testing.T) {
 
 	// x's value sits right at the front of the environment, one hop away
 	value := requireLoadFrom(t, lambda, ptr)
-	assert.Zero(t, value.Offset)
+	assert.Zero(t, value.Offset())
 	assert.True(t, types.Equal(types.Int(), value.Type))
 
 	adds := findValues(lambda.Entry.Values, OpX64ADD)
@@ -2243,12 +2244,12 @@ func TestGenSsa_Closure_MutatedCaptureIsBoxed(t *testing.T) {
 	// one hop to the box pointer sitting at the front of the environment
 	lambda := requireFunc(t, funcs, "main.func0")
 	box := requireLoadFrom(t, lambda, requireClosurePtr(t, lambda))
-	assert.Zero(t, box.Offset)
+	assert.Zero(t, box.Offset())
 	assert.True(t, types.Equal(types.Pointer(types.Int()), box.Type))
 
 	// and a second to x itself, which is what keeps a write on either side visible to both
 	value := requireLoadFrom(t, lambda, box)
-	assert.Zero(t, value.Offset)
+	assert.Zero(t, value.Offset())
 	assert.True(t, types.Equal(types.Int(), value.Type))
 
 	adds := findValues(lambda.Entry.Values, OpX64ADD)
@@ -2383,7 +2384,7 @@ func requireStoredAt(t *testing.T, f *Func, slot *Slot, offset int) *Value {
 
 	var found []*Value
 	for v := range f.UnorderedValues() {
-		if v.Op == OpStaticStore && v.Slot() == slot && v.Offset == offset {
+		if v.Op == OpStaticStore && v.Slot() == slot && v.Offset() == offset {
 			found = append(found, v)
 		}
 	}
@@ -2429,7 +2430,7 @@ func TestGenSsa_ClosureCall_OperandOrder(t *testing.T) {
 	require.Len(t, pass.CallArgs(), 2)
 	code := throughCopies(pass.CallArgs()[0])
 	require.Equal(t, OpX64LEAQrip, code.Op)
-	assert.Equal(t, "main.func0", code.Callee().Name())
+	assert.Equal(t, "main.func0", code.Func().Name())
 	env := throughCopies(pass.CallArgs()[1])
 	require.Equal(t, OpX64LEAQslot, env.Op)
 	assert.Same(t, requireEnvSlot(t, requireFunc(t, funcs, "main")), env.Slot())
@@ -2447,10 +2448,10 @@ func TestGenSsa_ClosureCall_OperandOrder(t *testing.T) {
 	// the code pointer is the closure's first leaf and the environment its second
 	codeIn := throughCopies(call.Args[0])
 	require.Equal(t, OpParam, codeIn.Op)
-	assert.Equal(t, 0, codeIn.Value)
+	assert.Equal(t, 0, codeIn.Index())
 	envIn := throughCopies(call.Args[1])
 	require.Equal(t, OpParam, envIn.Op)
-	assert.Equal(t, 1, envIn.Value)
+	assert.Equal(t, 1, envIn.Index())
 
 	// the callee reads its captures out of the context register, so the environment has to land there
 	assert.Equal(t, OpCopy, call.Args[1].Op, "the environment must be placed by a copy into its register")
@@ -2479,8 +2480,8 @@ func TestGenSsa_DirectCall_BuildsNoEnvironment(t *testing.T) {
 
 	// naming a global as a call target is still a direct call, with nothing allocated for it
 	call := requireCall(t, funcs, "main")
-	require.NotNil(t, call.Callee(), "call should name its target")
-	assert.Equal(t, "add", call.Callee().Name())
+	require.NotNil(t, call.Func(), "call should name its target")
+	assert.Equal(t, "add", call.Func().Name())
 
 	// a direct call names its target, so Args holds the arguments alone
 	assert.Len(t, call.Args, 2)
@@ -2587,10 +2588,10 @@ func TestGenSsa_Conditional_BuildsDiamond(t *testing.T) {
 	// each operand lines up with the predecessor it comes in from
 	assert.Same(t, then, phi.Args[0].Block)
 	assert.Equal(t, OpX64MOVconst, phi.Args[0].Op)
-	assert.Equal(t, int64(1), phi.Args[0].Value)
+	assert.Equal(t, int64(1), phi.Args[0].Const())
 	assert.Same(t, els, phi.Args[1].Block)
 	assert.Equal(t, OpX64MOVconst, phi.Args[1].Op)
-	assert.Equal(t, int64(2), phi.Args[1].Value)
+	assert.Equal(t, int64(2), phi.Args[1].Const())
 
 	assert.Empty(t, findValues(then.Values, OpStaticStore), "the slot is promoted out of memory")
 	assert.Empty(t, findValues(els.Values, OpStaticStore), "the slot is promoted out of memory")
@@ -2682,7 +2683,7 @@ func TestMem2Reg_ArmThatReturnsLeavesNothingToMerge(t *testing.T) {
 	merge := f.Entry.Successors[1].Successors[0]
 	ret := requireReturned(t, merge)
 	assert.Equal(t, OpX64MOVconst, ret.Op)
-	assert.Equal(t, int64(2), ret.Value)
+	assert.Equal(t, int64(2), ret.Const())
 }
 
 // TestSpill_ValueReadAcrossABranchKeepsItsRegister covers a value read before a branch and read again once it merges
@@ -2874,12 +2875,12 @@ func TestSpill_PhisBeyondTheRegistersWaitInMemory(t *testing.T) {
 	thenStores := findStoresTo(then, last.Slot())
 	require.Len(t, thenStores, 1)
 	assert.Equal(t, OpX64MOVconst, thenStores[0].Args[0].Op)
-	assert.Equal(t, int64(16), thenStores[0].Args[0].Value)
+	assert.Equal(t, int64(16), thenStores[0].Args[0].Const())
 
 	elseStores := findStoresTo(els, last.Slot())
 	require.Len(t, elseStores, 1)
 	assert.Equal(t, OpX64MOVconst, elseStores[0].Args[0].Op)
-	assert.Equal(t, int64(32), elseStores[0].Args[0].Value)
+	assert.Equal(t, int64(32), elseStores[0].Args[0].Const())
 
 	// every arm's literals outnumber the registers, so some are rebuilt to be stored for a memory phi;
 	// once that phi is gone, nothing reads the literal it was handed, so that literal goes too
@@ -2940,11 +2941,11 @@ func TestGenSsa_ShortCircuit_EvaluatesRightOperandOnOneArm(t *testing.T) {
 func TestMem2Reg_ShortCircuit_JoinsRightOperandWithLiteral(t *testing.T) {
 	tests := []struct {
 		op      string
-		right   int  // the phi operand holding the right operand
-		literal bool // what the arm skipping the right operand leaves
+		right   int   // the phi operand holding the right operand
+		literal int64 // what the arm skipping the right operand leaves, as the 0 or 1 a register holds
 	}{
-		{op: "&&", right: 0, literal: false},
-		{op: "||", right: 1, literal: true},
+		{op: "&&", right: 0, literal: 0},
+		{op: "||", right: 1, literal: 1},
 	}
 
 	for _, tt := range tests {
@@ -2964,7 +2965,7 @@ func TestMem2Reg_ShortCircuit_JoinsRightOperandWithLiteral(t *testing.T) {
 			skipped := phi.Args[1-tt.right]
 			assert.Same(t, f.Entry.Successors[1-tt.right], skipped.Block)
 			assert.Equal(t, OpX64MOVconst, skipped.Op)
-			assert.Equal(t, tt.literal, skipped.Value)
+			assert.Equal(t, tt.literal, skipped.Const())
 		})
 	}
 }
@@ -3051,7 +3052,7 @@ func TestSpill_BackEdgeRebuildsLiteralEvictedInTheBody(t *testing.T) {
 	restore := restores[0]
 
 	assert.Equal(t, OpX64MOVconst, restore.Op)
-	assert.Equal(t, int64(7), restore.Value)
+	assert.Equal(t, int64(7), restore.Const())
 	assert.Equal(t, requireLiteral(t, f.Entry, int64(7)).Loc, restore.Loc)
 }
 
@@ -3207,12 +3208,12 @@ func requireStoreTo(t *testing.T, f *Func, slot *Slot) *Value {
 }
 
 // requireLiteral returns the one literal in b with the given value
-func requireLiteral(t *testing.T, b *Block, value any) *Value {
+func requireLiteral(t *testing.T, b *Block, value int64) *Value {
 	t.Helper()
 
 	var literals []*Value
 	for _, v := range findValues(b.Values, OpX64MOVconst) {
-		if v.Value == value {
+		if v.Const() == value {
 			literals = append(literals, v)
 		}
 	}
@@ -3260,7 +3261,7 @@ func requireParamCopy(t *testing.T, f *Func, i int) *Value {
 
 	var copies []*Value
 	for _, v := range findValues(f.Entry.Values, OpCopy) {
-		if v.Args[0].Op == OpParam && v.Args[0].Value == i {
+		if v.Args[0].Op == OpParam && v.Args[0].Index() == i {
 			copies = append(copies, v)
 		}
 	}

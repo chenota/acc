@@ -31,9 +31,9 @@ func associativeFold(f *Func) error {
 }
 
 // foldConstantChain handles chains where every leaf is a constant.
-func foldConstantChain(f *Func, root *Value, foldedValue any, cores []*Value) {
+func foldConstantChain(f *Func, root *Value, foldedValue int64, cores []*Value) {
 	newConst := f.newValue(OpLiteral, root.Type, root.Block)
-	newConst.Value = foldedValue
+	newConst.setConst(foldedValue)
 	f.replaceValue(root, newConst)
 	for _, c := range cores[1:] {
 		f.removeIfDead(c)
@@ -41,7 +41,7 @@ func foldConstantChain(f *Func, root *Value, foldedValue any, cores []*Value) {
 }
 
 // rebuildMixedChain handles chains with at least one variable leaf.
-func rebuildMixedChain(f *Func, root *Value, foldedValue any, cores []*Value, vars []*Value) {
+func rebuildMixedChain(f *Func, root *Value, foldedValue int64, cores []*Value, vars []*Value) {
 	acc := vars[len(vars)-1]
 	for _, v := range slices.Backward(vars[:len(vars)-1]) {
 		core := f.insertValueBefore(root, root.Op, root.Type, root.Block)
@@ -50,7 +50,7 @@ func rebuildMixedChain(f *Func, root *Value, foldedValue any, cores []*Value, va
 	}
 
 	newConst := f.insertValueBefore(root, OpLiteral, root.Type, root.Block)
-	newConst.Value = foldedValue
+	newConst.setConst(foldedValue)
 
 	root.setArgs(acc, newConst)
 
@@ -133,18 +133,13 @@ func leaves(chain []*Value) ([]*Value, []*Value) {
 	return consts, vars
 }
 
-func foldConsts(vals []*Value, op Op) (any, bool) {
-	var acc any
+func foldConsts(vals []*Value, op Op) (int64, bool) {
+	acc := vals[0].Const()
 
-	for _, v := range vals {
-		if acc == nil {
-			acc = v.Value
-			continue
-		}
-
-		folded, ok := evaluateBop(op, v.Type, acc, v.Value)
+	for _, v := range vals[1:] {
+		folded, ok := evaluateArith(op, v.Type, acc, v.Const())
 		if !ok {
-			return nil, false
+			return 0, false
 		}
 		acc = folded
 	}

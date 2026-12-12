@@ -385,19 +385,19 @@ func (x64) value(e *emitter[X64Inst], v *ssa.Value) error {
 
 	switch v.Op {
 	case ssa.OpX64MOVconst:
-		e.emit(X64Inst{Op: X64MOV, Size: size, Src: literalImmediate(v), Dst: toOperand(v)})
+		e.emit(X64Inst{Op: X64MOV, Size: size, Src: x64Imm(v.Const()), Dst: toOperand(v)})
 	case ssa.OpStaticLoad:
-		e.emit(X64Inst{Op: X64MOV, Size: size, Src: slotOperand(v.Slot(), v.Offset), Dst: toOperand(v)})
+		e.emit(X64Inst{Op: X64MOV, Size: size, Src: slotOperand(v.Slot(), v.Offset()), Dst: toOperand(v)})
 	case ssa.OpStaticStore:
-		e.emit(X64Inst{Op: X64MOV, Size: size, Src: toOperand(v.Args[0]), Dst: slotOperand(v.Slot(), v.Offset)})
+		e.emit(X64Inst{Op: X64MOV, Size: size, Src: toOperand(v.Args[0]), Dst: slotOperand(v.Slot(), v.Offset())})
 	case ssa.OpX64LEAQslot:
-		e.emit(X64Inst{Op: X64LEA, Size: 8, Src: slotOperand(v.Slot(), v.Offset), Dst: toOperand(v)})
+		e.emit(X64Inst{Op: X64LEA, Size: 8, Src: slotOperand(v.Slot(), v.Offset()), Dst: toOperand(v)})
 	case ssa.OpX64LEAQ:
-		e.emit(X64Inst{Op: X64LEA, Size: 8, Src: indirect(v.Args[0], v.Offset), Dst: toOperand(v)})
+		e.emit(X64Inst{Op: X64LEA, Size: 8, Src: indirect(v.Args[0], v.Offset()), Dst: toOperand(v)})
 	case ssa.OpX64MOVstore:
-		e.emit(X64Inst{Op: X64MOV, Size: size, Src: toOperand(v.Args[0]), Dst: indirect(v.Args[1], v.Offset)})
+		e.emit(X64Inst{Op: X64MOV, Size: size, Src: toOperand(v.Args[0]), Dst: indirect(v.Args[1], v.Offset())})
 	case ssa.OpX64MOVload:
-		e.emit(X64Inst{Op: X64MOV, Size: size, Src: indirect(v.Args[0], v.Offset), Dst: toOperand(v)})
+		e.emit(X64Inst{Op: X64MOV, Size: size, Src: indirect(v.Args[0], v.Offset()), Dst: toOperand(v)})
 	case ssa.OpX64ADD, ssa.OpX64SUB, ssa.OpX64IMUL:
 		if v.Op == ssa.OpX64IMUL {
 			// imul has no two-operand byte form, and a wider product has the same low bytes
@@ -448,12 +448,12 @@ func (x64) value(e *emitter[X64Inst], v *ssa.Value) error {
 		// xors its operand with the constant lowering left in v
 		e.emit(
 			X64Inst{Op: X64MOV, Size: size, Src: toOperand(v.Args[0]), Dst: toOperand(v)},
-			X64Inst{Op: X64XOR, Size: size, Src: x64Imm(v.Value.(int64)), Dst: toOperand(v)},
+			X64Inst{Op: X64XOR, Size: size, Src: x64Imm(v.Const()), Dst: toOperand(v)},
 		)
 	case ssa.OpCopy:
 		e.emit(X64Inst{Op: X64MOV, Size: size, Src: toOperand(v.Args[0]), Dst: toOperand(v)})
 	case ssa.OpX64CALLstatic:
-		e.emit(X64Inst{Op: X64CALL, Dst: x64Sym(e.funcLabel(v.Callee()))})
+		e.emit(X64Inst{Op: X64CALL, Dst: x64Sym(e.funcLabel(v.Func()))})
 	case ssa.OpX64CALLclosure:
 		// jumps to the code pointer the closure carries alongside its environment
 		e.emit(X64Inst{Op: X64CALL, Dst: X64Operand{Kind: X64Indirect, Reg: v.Args[0].Loc.Reg}})
@@ -461,24 +461,13 @@ func (x64) value(e *emitter[X64Inst], v *ssa.Value) error {
 		e.emit(X64Inst{Op: X64UD2})
 	case ssa.OpX64LEAQrip:
 		// materializes a function's address as a value
-		e.emit(X64Inst{Op: X64LEA, Size: 8, Src: X64Operand{Kind: X64RipRel, Sym: e.funcLabel(v.Callee())}, Dst: toOperand(v)})
+		e.emit(X64Inst{Op: X64LEA, Size: 8, Src: X64Operand{Kind: X64RipRel, Sym: e.funcLabel(v.Func())}, Dst: toOperand(v)})
 	case ssa.OpParam, ssa.OpResult, ssa.OpCallResult, ssa.OpClosurePtr, ssa.OpUnit, ssa.OpPhi:
 		// placeholders values
 	default:
 		return fmt.Errorf("no code generator for op %s", v.Op)
 	}
 	return nil
-}
-
-// literalImmediate is the immediate operand holding a literal's value
-func literalImmediate(v *ssa.Value) X64Operand {
-	if b, ok := v.Value.(bool); ok {
-		if b {
-			return x64Imm(1)
-		}
-		return x64Imm(0)
-	}
-	return x64Imm(v.Value.(int64))
 }
 
 // slotOperand is the memory operand addressing a slot in the current frame.

@@ -9,38 +9,22 @@ import (
 // constFold replaces unary and binary ops on constant operands with the constant they evaluate to.
 func constFold(f *Func) error {
 	for v := range f.OrderedValues() {
-		var (
-			foldedVal any
-			ok        bool
-		)
+		var folded *Value
 
 		switch {
-		case v.IsUnaryOp():
-			sub := v.Args[0]
-			if !sub.IsConstant() {
-				continue
-			}
-
-			foldedVal, ok = evaluateUop(v.Op, v.Type, sub.Value)
-		case v.IsBinaryOp() || v.IsComparison():
-			left, right := v.Args[0], v.Args[1]
-			if !(left.IsConstant() && right.IsConstant()) {
-				continue
-			}
-
-			foldedVal, ok = evaluateBop(v.Op, left.Type, left.Value, right.Value)
+		case v.IsUnaryOp() && v.Args[0].IsConstant():
+			folded = evaluateUop(v)
+		case (v.IsBinaryOp() || v.IsComparison()) && v.Args[0].IsConstant() && v.Args[1].IsConstant():
+			folded = evaluateBop(v)
 		}
 
-		if !ok {
+		if folded == nil {
 			continue
 		}
 
-		constOp := f.newValue(OpLiteral, v.Type, v.Block)
-		constOp.Value = foldedVal
-
 		// replacing v releases its operands, which may leave them dead
 		operands := v.Args
-		f.replaceValue(v, constOp)
+		f.replaceValue(v, folded)
 		for _, a := range operands {
 			f.removeIfDead(a)
 		}
@@ -49,68 +33,81 @@ func constFold(f *Func) error {
 	return nil
 }
 
-// evaluateUop applies op to a constant operand, producing a constant of type t
-func evaluateUop(op Op, t *types.Type, sub any) (any, bool) {
-	switch {
-	case t.IsConcreteNumeric():
-		val := sub.(int64)
+// evaluateUop is the constant v folds to, or nil if it doesn't fold
+func evaluateUop(v *Value) *Value {
+	sub := v.Args[0]
 
-		switch op {
-		case OpNegate:
-			return fitInt(t, -val), true
-		case OpConvert:
-			// TODO: expand cast behavior as more types are added
-			return fitInt(t, val), true
-		}
-	case types.Equal(t, types.Bool()):
-		val := sub.(bool)
-
-		switch op {
-		case OpNot:
-			return !val, true
-		}
+	switch v.Op {
+	case OpNegate:
+		return literalFor(v, fitInt(v.Type, -sub.Const()))
+	case OpConvert:
+		// TODO: expand cast behavior as more types are added
+		return literalFor(v, fitInt(v.Type, sub.Const()))
+	case OpNot:
+		return boolFor(v, !sub.ConstBool())
 	}
 
-	return nil, false
+	return nil
 }
 
-// evaluateBop applies op to two constant operands of type t
-func evaluateBop(op Op, t *types.Type, left, right any) (any, bool) {
-	switch {
+// evaluateBop is the constant v folds to, or nil if it doesn't fold
+func evaluateBop(v *Value) *Value {
+	left, right := v.Args[0], v.Args[1]
+
+	switch t := left.Type; {
 	case t.IsConcreteNumeric():
-		return evaluateIntBop(op, t, left.(int64), right.(int64))
+		return evaluateIntBop(v, left.Const(), right.Const())
 	case t.IsPointer():
-		leftVal := left.(int64)
-		rightVal := right.(int64)
-
-		switch op {
-		case OpEqual:
-			return leftVal == rightVal, true
-		case OpNotEqual:
-			return leftVal != rightVal, true
-		}
+		return evaluateEquality(v, left.Const() == right.Const())
 	case t.IsBool():
-		leftVal := left.(bool)
-		rightVal := right.(bool)
-
-		switch op {
-		case OpEqual:
-			return leftVal == rightVal, true
-		case OpNotEqual:
-			return leftVal != rightVal, true
-		}
+		return evaluateEquality(v, left.ConstBool() == right.ConstBool())
 	}
 
-	return nil, false
+	return nil
 }
 
-// evaluateIntBop applies op to two constants of the integer type t, wrapping arithmetic to t's width
-func evaluateIntBop(op Op, t *types.Type, left, right int64) (any, bool) {
+func evaluateIntBop(v *Value, left, right int64) *Value {
+	t := v.Args[0].Type
+	if c, ok := evaluateArith(v.Op, t, left, right); ok {
+		return literalFor(v, c)
+	}
+
 	order := cmp.Compare(left, right)
 	if t.IsUnsigned() {
 		order = cmp.Compare(uint64(left), uint64(right))
 	}
 
+	switch v.Op {
+	case OpEqual:
+		return boolFor(v, order == 0)
+	case OpNotEqual:
+		return boolFor(v, order != 0)
+	case OpLess:
+		return boolFor(v, order < 0)
+	case OpLessEqual:
+		return boolFor(v, order <= 0)
+	case OpGreater:
+		return boolFor(v, order > 0)
+	case OpGreaterEqual:
+		return boolFor(v, order >= 0)
+	}
+
+	return nil
+}
+
+func evaluateEquality(v *Value, equal bool) *Value {
+	switch v.Op {
+	case OpEqual:
+		return boolFor(v, equal)
+	case OpNotEqual:
+		return boolFor(v, !equal)
+	}
+
+	return nil
+}
+
+// evaluateArith applies an arithmetic op to two constants of the integer type t, wrapping to t's width
+func evaluateArith(op Op, t *types.Type, left, right int64) (int64, bool) {
 	switch op {
 	case OpAdd:
 		return fitInt(t, left+right), true
@@ -121,25 +118,25 @@ func evaluateIntBop(op Op, t *types.Type, left, right int64) (any, bool) {
 	case OpDivide:
 		switch {
 		case right == 0:
-			return nil, false
+			return 0, false
 		case t.IsUnsigned():
 			return fitInt(t, int64(uint64(left)/uint64(right))), true
 		default:
 			return fitInt(t, left/right), true
 		}
-	case OpEqual:
-		return order == 0, true
-	case OpNotEqual:
-		return order != 0, true
-	case OpLess:
-		return order < 0, true
-	case OpLessEqual:
-		return order <= 0, true
-	case OpGreater:
-		return order > 0, true
-	case OpGreaterEqual:
-		return order >= 0, true
 	}
 
-	return nil, false
+	return 0, false
+}
+
+func literalFor(v *Value, c int64) *Value {
+	lit := v.Block.Func.newValue(OpLiteral, v.Type, v.Block)
+	lit.setConst(c)
+	return lit
+}
+
+func boolFor(v *Value, b bool) *Value {
+	c := v.Block.Func.newValue(OpConstBool, v.Type, v.Block)
+	c.setBool(b)
+	return c
 }
