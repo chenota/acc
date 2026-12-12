@@ -59,6 +59,16 @@ const (
 	KUint32Kw
 	KUint64Kw
 	KUintKw
+	KBitOr
+	KBitXor
+	KBitNot
+	KShl
+	KShr
+	KBitAndEq
+	KBitOrEq
+	KBitXorEq
+	KShlEq
+	KShrEq
 )
 
 type tokenRule struct {
@@ -97,12 +107,19 @@ var rules = []tokenRule{
 	{KMinusEq, mustAnchor(`-=`)},
 	{KMulEq, mustAnchor(`\*=`)},
 	{KDivEq, mustAnchor(`/=`)},
+	{KBitAndEq, mustAnchor(`&=`)},
+	{KBitOrEq, mustAnchor(`\|=`)},
+	{KBitXorEq, mustAnchor(`\^=`)},
+	{KShlEq, mustAnchor(`<<=`)},
+	{KShrEq, mustAnchor(`>>=`)},
 	{KOr, mustAnchor(`\|\|`)},
 	{KAnd, mustAnchor(`&&`)},
 	{KEqEq, mustAnchor(`==`)},
 	{KNotEq, mustAnchor(`!=`)},
 	{KLessEq, mustAnchor(`<=`)},
 	{KGreaterEq, mustAnchor(`>=`)},
+	{KShl, mustAnchor(`<<`)},
+	{KShr, mustAnchor(`>>`)},
 	{KLess, mustAnchor(`<`)},
 	{KGreater, mustAnchor(`>`)},
 	{KNot, mustAnchor(`!`)},
@@ -117,6 +134,9 @@ var rules = []tokenRule{
 	{KEqual, mustAnchor(`=`)},
 	{KSemicolon, mustAnchor(`;`)},
 	{KRef, mustAnchor(`&`)},
+	{KBitOr, mustAnchor(`\|`)},
+	{KBitXor, mustAnchor(`\^`)},
+	{KBitNot, mustAnchor(`~`)},
 	{KDot, mustAnchor(`\.`)},
 	{KComma, mustAnchor(`,`)},
 	{KInteger, mustAnchor(`[0-9]+(_[0-9]+)*`)},

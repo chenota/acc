@@ -97,6 +97,9 @@ func TestParser_ExprErr(t *testing.T) {
 		{"or missing right operand", `fun main () -> int { return a || ; }`},
 		{"and missing left operand", `fun main () -> int { return && b; }`},
 		{"comparison missing right operand", `fun main () -> int { return a < ; }`},
+		{"bitwise or missing right operand", `fun main () -> int { return a | ; }`},
+		{"shift missing left operand", `fun main () -> int { return << 1; }`},
+		{"bitwise not missing operand", `fun main () -> int { return ~; }`},
 		{"malformed hex literal", `fun main () -> int { return 0xG1; }`},
 		{"binary literal with non-binary digit", `fun main () -> int { return 0b12; }`},
 	}
@@ -366,6 +369,39 @@ func TestParser_AssignmentOp(t *testing.T) {
 	assert.Equal(t, ir.OpIdent, target.Op)
 	assert.Equal(t, "x", target.Ident())
 	assert.Equal(t, ir.OpInt, expr.Op)
+}
+
+func TestParser_BitwiseAssignmentOps(t *testing.T) {
+	tests := []struct {
+		op   string
+		want ir.Op
+	}{
+		{"&=", ir.OpBitAndEq},
+		{"|=", ir.OpBitOrEq},
+		{"^=", ir.OpBitXorEq},
+		{"<<=", ir.OpShlEq},
+		{">>=", ir.OpShrEq},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.op, func(t *testing.T) {
+			tokens := requireTokenize(t, fmt.Sprintf(`fun main () -> int { x %s 10; }`, tt.op))
+
+			funcs, err := ParseProgram(tokens)
+			require.NoError(t, err)
+
+			require.Len(t, funcs, 1)
+			fun := funcs[0]
+
+			require.Len(t, fun.Body().List, 1)
+			stmt := fun.Body().List[0]
+			assert.Equal(t, tt.want, stmt.Op)
+
+			require.Len(t, stmt.List, 2)
+			assert.Equal(t, "x", stmt.List[0].Ident())
+			assert.Equal(t, ir.OpInt, stmt.List[1].Op)
+		})
+	}
 }
 
 func TestParser_MultiGloblFunc(t *testing.T) {
@@ -1640,6 +1676,135 @@ func TestParser_ComparisonOperators(t *testing.T) {
 			assert.Equal(t, "b", e.List[1].Ident())
 		})
 	}
+}
+
+func TestParser_BitwiseOperators(t *testing.T) {
+	tests := []struct {
+		name string
+		op   string
+		want ir.Op
+	}{
+		{"and", "&", ir.OpBitAnd},
+		{"or", "|", ir.OpBitOr},
+		{"xor", "^", ir.OpBitXor},
+		{"shift left", "<<", ir.OpShl},
+		{"shift right", ">>", ir.OpShr},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tokens := requireTokenize(t, fmt.Sprintf(`fun () { return a %s b; }`, tt.op))
+
+			funcs, err := ParseProgram(tokens)
+			require.NoError(t, err)
+
+			require.Len(t, funcs, 1)
+			fun := funcs[0]
+
+			require.Len(t, fun.Body().List, 1)
+			ret := fun.Body().List[0]
+
+			require.Len(t, ret.List, 1)
+			e := ret.List[0]
+			assert.Equal(t, tt.want, e.Op)
+
+			require.Len(t, e.List, 2)
+			assert.Equal(t, "a", e.List[0].Ident())
+			assert.Equal(t, "b", e.List[1].Ident())
+		})
+	}
+}
+
+func TestParser_BitNot(t *testing.T) {
+	tokens := requireTokenize(t, `fun () { return ~x; }`)
+
+	funcs, err := ParseProgram(tokens)
+	require.NoError(t, err)
+
+	require.Len(t, funcs, 1)
+	fun := funcs[0]
+
+	require.Len(t, fun.Body().List, 1)
+	ret := fun.Body().List[0]
+
+	require.Len(t, ret.List, 1)
+	e := ret.List[0]
+	assert.Equal(t, ir.OpBitNot, e.Op)
+
+	require.Len(t, e.List, 1)
+	assert.Equal(t, "x", e.List[0].Ident())
+}
+
+func TestParser_BitwisePrecedence(t *testing.T) {
+	// each expression's root op, and the ops of its left and right operands
+	tests := []struct {
+		test  string
+		root  ir.Op
+		left  ir.Op
+		right ir.Op
+	}{
+		{"a | b ^ c", ir.OpBitOr, ir.OpIdent, ir.OpBitXor},
+		{"a ^ b | c", ir.OpBitOr, ir.OpBitXor, ir.OpIdent},
+		{"a ^ b & c", ir.OpBitXor, ir.OpIdent, ir.OpBitAnd},
+		{"a & b ^ c", ir.OpBitXor, ir.OpBitAnd, ir.OpIdent},
+		{"a & b << c", ir.OpBitAnd, ir.OpIdent, ir.OpShl},
+		{"a >> b & c", ir.OpBitAnd, ir.OpShr, ir.OpIdent},
+		{"a << b + c", ir.OpShl, ir.OpIdent, ir.OpPlus},
+		{"a - b >> c", ir.OpShr, ir.OpMinus, ir.OpIdent},
+		{"a << b >> c", ir.OpShr, ir.OpShl, ir.OpIdent},
+		{"a & 1 == 0", ir.OpEqual, ir.OpBitAnd, ir.OpInt},
+		{"a == b | c", ir.OpEqual, ir.OpIdent, ir.OpBitOr},
+		{"a || b | c", ir.OpOr, ir.OpIdent, ir.OpBitOr},
+		{"a & b && c", ir.OpAnd, ir.OpBitAnd, ir.OpIdent},
+		{"~a & b", ir.OpBitAnd, ir.OpBitNot, ir.OpIdent},
+		{"~a * b", ir.OpTimes, ir.OpBitNot, ir.OpIdent},
+		{"&a & b", ir.OpBitAnd, ir.OpRef, ir.OpIdent},
+		{"a & &b", ir.OpBitAnd, ir.OpIdent, ir.OpRef},
+		{"a & *b", ir.OpBitAnd, ir.OpIdent, ir.OpDeref},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.test, func(t *testing.T) {
+			tokens := requireTokenize(t, fmt.Sprintf(`fun () { return %s; }`, tt.test))
+
+			funcs, err := ParseProgram(tokens)
+			require.NoError(t, err)
+
+			require.Len(t, funcs, 1)
+			fun := funcs[0]
+
+			require.Len(t, fun.Body().List, 1)
+			ret := fun.Body().List[0]
+
+			require.Len(t, ret.List, 1)
+			e := ret.List[0]
+			assert.Equal(t, tt.root, e.Op)
+
+			require.Len(t, e.List, 2)
+			assert.Equal(t, tt.left, e.List[0].Op)
+			assert.Equal(t, tt.right, e.List[1].Op)
+		})
+	}
+}
+
+func TestParser_BitNot_CallPrecedence(t *testing.T) {
+	tokens := requireTokenize(t, `fun () { return ~f(x); }`)
+
+	funcs, err := ParseProgram(tokens)
+	require.NoError(t, err)
+
+	require.Len(t, funcs, 1)
+	fun := funcs[0]
+
+	require.Len(t, fun.Body().List, 1)
+	ret := fun.Body().List[0]
+
+	require.Len(t, ret.List, 1)
+	e := ret.List[0]
+	assert.Equal(t, ir.OpBitNot, e.Op)
+
+	require.Len(t, e.List, 1)
+	assert.Equal(t, ir.OpCall, e.List[0].Op)
 }
 
 func TestParser_LogicalPrecedence(t *testing.T) {

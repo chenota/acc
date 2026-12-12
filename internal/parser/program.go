@@ -295,6 +295,16 @@ func (p *parser) parseAssignmentOp() (*ir.Node, bool) {
 		op = ir.OpTimesEq
 	case lexer.KDivEq:
 		op = ir.OpDivEq
+	case lexer.KBitAndEq:
+		op = ir.OpBitAndEq
+	case lexer.KBitOrEq:
+		op = ir.OpBitOrEq
+	case lexer.KBitXorEq:
+		op = ir.OpBitXorEq
+	case lexer.KShlEq:
+		op = ir.OpShlEq
+	case lexer.KShrEq:
+		op = ir.OpShrEq
 	default:
 		p.t.Restore(loc)
 		return nil, false

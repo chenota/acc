@@ -172,6 +172,17 @@ func (p *parser) nud(left lexer.Token) (*ir.Node, error) {
 			Pos:  left.Pos,
 			List: []*ir.Node{e},
 		}, nil
+	case lexer.KBitNot:
+		e, err := p.expr(unaryBindingPower)
+		if err != nil {
+			return nil, err
+		}
+
+		return &ir.Node{
+			Op:   ir.OpBitNot,
+			Pos:  left.Pos,
+			List: []*ir.Node{e},
+		}, nil
 	default:
 		return nil, diagnostic.NewError(left.Pos, "expected prefix or literal expression")
 	}
@@ -367,8 +378,16 @@ func bindingPower(t lexer.Token) int {
 		return 6
 	case lexer.KEqEq, lexer.KNotEq, lexer.KLess, lexer.KLessEq, lexer.KGreater, lexer.KGreaterEq:
 		return 8
-	case lexer.KPlus, lexer.KMinus:
+	case lexer.KBitOr:
 		return 10
+	case lexer.KBitXor:
+		return 12
+	case lexer.KRef:
+		return 14
+	case lexer.KShl, lexer.KShr:
+		return 16
+	case lexer.KPlus, lexer.KMinus:
+		return 18
 	case lexer.KStar, lexer.KDiv:
 		return 20
 	// function call, dot operator
@@ -405,6 +424,16 @@ func bopFrom(t lexer.Token) ir.Op {
 		return ir.OpGreater
 	case lexer.KGreaterEq:
 		return ir.OpGreaterEqual
+	case lexer.KRef:
+		return ir.OpBitAnd
+	case lexer.KBitOr:
+		return ir.OpBitOr
+	case lexer.KBitXor:
+		return ir.OpBitXor
+	case lexer.KShl:
+		return ir.OpShl
+	case lexer.KShr:
+		return ir.OpShr
 	default:
 		return ir.OpUnknown
 	}

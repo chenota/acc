@@ -55,6 +55,17 @@ const (
 	OpGreaterEqual
 	OpRecGroup
 	OpCast // converts List[1] to the type in the OpType node at List[0]
+	OpBitAnd
+	OpBitOr
+	OpBitXor
+	OpBitNot
+	OpShl // shifts List[0] left by List[1]
+	OpShr // shifts List[0] right by List[1]
+	OpBitAndEq
+	OpBitOrEq
+	OpBitXorEq
+	OpShlEq
+	OpShrEq
 )
 
 type Signature struct {
