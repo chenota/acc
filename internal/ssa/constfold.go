@@ -6,20 +6,31 @@ import (
 	"github.com/chenota/acc/internal/types"
 )
 
-func quickFold(f *Func) error {
+// constFold replaces unary and binary ops on constant operands with the constant they evaluate to.
+func constFold(f *Func) error {
 	for v := range f.OrderedValues() {
-		if !v.IsBinaryOp() && !v.IsComparison() {
-			continue
+		var (
+			foldedVal any
+			ok        bool
+		)
+
+		switch {
+		case v.IsUnaryOp():
+			sub := v.Args[0]
+			if !sub.IsConstant() {
+				continue
+			}
+
+			foldedVal, ok = evaluateUop(v.Op, v.Type, sub.Value)
+		case v.IsBinaryOp() || v.IsComparison():
+			left, right := v.Args[0], v.Args[1]
+			if !(left.IsConstant() && right.IsConstant()) {
+				continue
+			}
+
+			foldedVal, ok = evaluateBop(v.Op, left.Type, left.Value, right.Value)
 		}
 
-		left := v.Args[0]
-		right := v.Args[1]
-
-		if !(left.IsConstant() && right.IsConstant()) {
-			continue
-		}
-
-		foldedVal, ok := evaluateBop(v.Op, left.Type, left.Value, right.Value)
 		if !ok {
 			continue
 		}
@@ -27,14 +38,40 @@ func quickFold(f *Func) error {
 		constOp := f.newValue(OpLiteral, v.Type, v.Block)
 		constOp.Value = foldedVal
 
-		// replace the top-level value with the new constant
+		// replacing v releases its operands, which may leave them dead
+		operands := v.Args
 		f.replaceValue(v, constOp)
-		// remove left and right constant operands
-		f.removeIfDead(left)
-		f.removeIfDead(right)
+		for _, a := range operands {
+			f.removeIfDead(a)
+		}
 	}
 
 	return nil
+}
+
+// evaluateUop applies op to a constant operand, producing a constant of type t
+func evaluateUop(op Op, t *types.Type, sub any) (any, bool) {
+	switch {
+	case t.IsConcreteNumeric():
+		val := sub.(int64)
+
+		switch op {
+		case OpNegate:
+			return fitInt(t, -val), true
+		case OpConvert:
+			// TODO: expand cast behavior as more types are added
+			return fitInt(t, val), true
+		}
+	case types.Equal(t, types.Bool()):
+		val := sub.(bool)
+
+		switch op {
+		case OpNot:
+			return !val, true
+		}
+	}
+
+	return nil, false
 }
 
 // evaluateBop applies op to two constant operands of type t

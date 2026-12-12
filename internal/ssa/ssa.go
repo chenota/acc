@@ -90,8 +90,7 @@ var stagesBeforeEscape = []stage{
 // stagesAfterEscape place escaping slots on the heap, then optimize and allocate
 var stagesAfterEscape = []stage{
 	{"heapify", heapify},
-	{"unaryFold", unaryFold},
-	{"quickFold", quickFold},
+	{"constFold", constFold},
 	{"associativeFold", associativeFold},
 	{"negSquash", negSquash},
 	{"branchFold", branchFold},

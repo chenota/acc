@@ -56,6 +56,18 @@ func TestGenSsa_FoldsToLiteral(t *testing.T) {
 			want: -10,
 		},
 		{
+			// the add folds first, and the negate then folds on the result
+			name: "unary op folds on a folded binary op",
+			src:  `fun main () -> int { return -(1 + 2); }`,
+			want: -3,
+		},
+		{
+			// the negate folds first, and the add then folds on the result
+			name: "binary op folds on a folded unary op",
+			src:  `fun main () -> int { let x = 5; return -x + 1; }`,
+			want: -4,
+		},
+		{
 			// both operands promote to constants, so the divide folds away
 			name: "promoted variables fold",
 			src:  `fun main () -> int { let x = 10; let y = 2; return x - y; }`,
@@ -189,6 +201,12 @@ func TestGenSsa_BoolFoldsToLiteral(t *testing.T) {
 			name: "operands fold before comparing",
 			src:  `fun f () -> bool { return (1 + 2) < 4; }`,
 			want: true,
+		},
+		{
+			// the comparison folds first, and the not then folds on the result
+			name: "not folds on a folded comparison",
+			src:  `fun f () -> bool { return !(1 < 2); }`,
+			want: false,
 		},
 		{
 			name: "promoted variables fold",
@@ -1164,11 +1182,11 @@ func TestLower_NotFlipsTheLowBit(t *testing.T) {
 	assert.Equal(t, int64(1), requireReturned(t, f.Entry).Value)
 }
 
-func TestUnaryFold_BranchConditionIsKept(t *testing.T) {
+func TestConstFold_BranchConditionIsKept(t *testing.T) {
 	// debug is read by the not, which folds away, and by the branch, which doesn't until branchFold
 	f := requireFuncAfterStage(t, `
 		fun f () -> int { let debug = false; let quiet = !debug; if debug { 1 } else { 2 } }
-		fun main () -> int { 0 }`, "f", "unaryFold")
+		fun main () -> int { 0 }`, "f", "constFold")
 	assert.Empty(t, findValues(f.Entry.Values, OpNot), "the not folds away")
 
 	require.Equal(t, BlockIf, f.Entry.Kind)
