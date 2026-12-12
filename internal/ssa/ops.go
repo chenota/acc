@@ -155,8 +155,6 @@ type opInfo struct {
 	store            bool // writes Stored, its first operand, to memory
 
 	constant    bool
-	unary       bool
-	binary      bool
 	associative bool
 
 	cond Cond
@@ -183,19 +181,19 @@ var opcodeTable = [...]opInfo{
 	OpStaticLoad:   {name: "StaticLoad", aux: auxSlotOffset},
 	OpStore:        {name: "Store", args: 2, aux: auxOffset, noResult: true, store: true},
 	OpStaticStore:  {name: "StaticStore", args: 1, aux: auxSlotOffset, noResult: true, store: true},
-	OpAdd:          {name: "Add", args: 2, binary: true, associative: true},
-	OpSubtract:     {name: "Subtract", args: 2, binary: true},
-	OpMultiply:     {name: "Multiply", args: 2, binary: true, associative: true},
-	OpDivide:       {name: "Divide", args: 2, binary: true},
+	OpAdd:          {name: "Add", args: 2, associative: true},
+	OpSubtract:     {name: "Subtract", args: 2},
+	OpMultiply:     {name: "Multiply", args: 2, associative: true},
+	OpDivide:       {name: "Divide", args: 2},
 	OpEqual:        {name: "Equal", args: 2, cond: CondEQ},
 	OpNotEqual:     {name: "NotEqual", args: 2, cond: CondNE},
 	OpLess:         {name: "Less", args: 2, cond: CondLT},
 	OpLessEqual:    {name: "LessEqual", args: 2, cond: CondLE},
 	OpGreater:      {name: "Greater", args: 2, cond: CondGT},
 	OpGreaterEqual: {name: "GreaterEqual", args: 2, cond: CondGE},
-	OpNegate:       {name: "Negate", args: 1, unary: true},
-	OpNot:          {name: "Not", args: 1, unary: true},
-	OpConvert:      {name: "Convert", args: 1, unary: true},
+	OpNegate:       {name: "Negate", args: 1},
+	OpNot:          {name: "Not", args: 1},
+	OpConvert:      {name: "Convert", args: 1},
 	OpCopy:         {name: "Copy", args: 1},
 	OpStaticCall:   {name: "StaticCall", args: variadic, aux: auxFunc, call: true, noResult: true},
 	OpParam:        {name: "Param", aux: auxIndex},
@@ -271,6 +269,27 @@ func (o Op) info() *opInfo {
 
 func (o Op) String() string {
 	return o.info().name
+}
+
+func (v *Value) IsCall() bool {
+	return v.Op.info().call
+}
+
+func (v *Value) IsConstant() bool {
+	return v.Op.info().constant
+}
+
+func (v *Value) IsAssociativeOp() bool {
+	return v.Op.info().associative
+}
+
+func (v *Value) Rematerializable() bool {
+	return v.Op.info().rematerializable
+}
+
+// NeedsRegister reports whether a value produces a result that occupies a physical register.
+func (v *Value) NeedsRegister() bool {
+	return !(v.Op.info().noResult || v.Type.IsSingleton() || v.Type.IsFlags())
 }
 
 func (v *Value) auxKind() auxKind {
@@ -414,6 +433,17 @@ func (v *Value) Env() *Value {
 		return v.Args[0]
 	}
 	panic(fmt.Sprintf("v%d: op %s hands its callee no environment", v.Id, v.Op))
+}
+
+// CallArgs returns the operands of a call that are ABI arguments
+func (v *Value) CallArgs() []*Value {
+	switch {
+	case v.Op.info().closureCall:
+		return v.Args[2:] // code pointer and env come before arguments
+	case v.Func().hasEnv():
+		return v.Args[1:] // static call using environment; only environment comes before arguments
+	}
+	return v.Args
 }
 
 func (v *Value) Call() *Value {

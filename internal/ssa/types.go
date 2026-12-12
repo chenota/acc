@@ -28,50 +28,6 @@ type Value struct {
 	Loc Location
 }
 
-func (v *Value) IsCall() bool {
-	return v.Op.info().call
-}
-
-// CallArgs returns the operands of a call that are ABI arguments
-func (v *Value) CallArgs() []*Value {
-	switch {
-	case v.Op.info().closureCall:
-		return v.Args[2:] // code pointer and env come before arguments
-	case v.Func().hasEnv():
-		return v.Args[1:] // static call using environment; only environment comes before arguments
-	}
-	return v.Args
-}
-
-func (v *Value) IsUnaryOp() bool {
-	return v.Op.info().unary
-}
-
-func (v *Value) IsBinaryOp() bool {
-	return v.Op.info().binary
-}
-
-func (v *Value) IsComparison() bool {
-	return v.Op.info().cond != CondNone
-}
-
-func (v *Value) IsConstant() bool {
-	return v.Op.info().constant
-}
-
-func (v *Value) IsAssociativeOp() bool {
-	return v.Op.info().associative
-}
-
-// NeedsRegister reports whether a value produces a result that occupies a physical register.
-func (v *Value) NeedsRegister() bool {
-	return !(v.Op.info().noResult || v.Type.IsSingleton() || v.Type.IsFlags())
-}
-
-func (v *Value) Rematerializable() bool {
-	return v.Op.info().rematerializable
-}
-
 type BlockKind int
 
 const (

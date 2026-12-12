@@ -9,12 +9,15 @@ import (
 // constFold replaces unary and binary ops on constant operands with the constant they evaluate to.
 func constFold(f *Func) error {
 	for v := range f.OrderedValues() {
-		var folded *Value
+		if !allConstant(v.Args) {
+			continue
+		}
 
-		switch {
-		case v.IsUnaryOp() && v.Args[0].IsConstant():
+		var folded *Value
+		switch v.Op {
+		case OpNegate, OpConvert, OpNot:
 			folded = evaluateUop(v)
-		case (v.IsBinaryOp() || v.IsComparison()) && v.Args[0].IsConstant() && v.Args[1].IsConstant():
+		case OpAdd, OpSubtract, OpMultiply, OpDivide, OpEqual, OpNotEqual, OpLess, OpLessEqual, OpGreater, OpGreaterEqual:
 			folded = evaluateBop(v)
 		}
 
@@ -31,6 +34,15 @@ func constFold(f *Func) error {
 	}
 
 	return nil
+}
+
+func allConstant(vals []*Value) bool {
+	for _, v := range vals {
+		if !v.IsConstant() {
+			return false
+		}
+	}
+	return true
 }
 
 // evaluateUop is the constant v folds to, or nil if it doesn't fold
