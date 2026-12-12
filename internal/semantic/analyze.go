@@ -123,7 +123,7 @@ func (a *analyzer) analyzeShiftAssign(scope *ir.Table, n *ir.Node) error {
 	return a.settleShiftCount(scope, target, count)
 }
 
-// analyzeAssignTarget resolves an assignment's target, rejecting one that can't be written to, and marks it mutated
+// analyzeAssignTarget resolves an assignment's target, and marks it mutated
 func (a *analyzer) analyzeAssignTarget(scope *ir.Table, n *ir.Node) (*ir.Node, *ir.Node, error) {
 	if len(n.List) != 2 {
 		return nil, nil, diagnostic.NewError(n.Pos, "variable assignment missing target or expression")
@@ -131,21 +131,30 @@ func (a *analyzer) analyzeAssignTarget(scope *ir.Table, n *ir.Node) (*ir.Node, *
 	target := n.List[0]
 	e := n.List[1]
 
-	if !target.IsLValue() {
-		return nil, nil, diagnostic.NewError(target.Pos, "invalid assignment target: expression is not assignable")
-	}
-
-	// always synthesize the type since the lvalue already has a type
-	if err := a.inferExpr(scope, target); err != nil {
+	if err := a.inferWritable(scope, target, "assign to"); err != nil {
 		return nil, nil, err
 	}
 
-	if isConst(target) {
-		return nil, nil, diagnostic.NewError(target.Pos, "invalid assignment target: cannot assign to constant %s", target.Ident())
-	}
-	markMutated(target)
-
 	return target, e, nil
+}
+
+// inferWritable resolves n as something that can be written to, and marks it mutated
+func (a *analyzer) inferWritable(scope *ir.Table, n *ir.Node, verb string) error {
+	if !n.IsLValue() {
+		return diagnostic.NewError(n.Pos, "cannot %s non-addressable expression", verb)
+	}
+
+	// always synthesize the type since the lvalue already has one
+	if err := a.inferExpr(scope, n); err != nil {
+		return err
+	}
+
+	if isConst(n) {
+		return diagnostic.NewError(n.Pos, "cannot %s constant %s", verb, n.Ident())
+	}
+	markMutated(n)
+
+	return nil
 }
 
 func (a *analyzer) analyzeDeclaration(scope *ir.Table, n *ir.Node) error {
@@ -835,19 +844,10 @@ func (a *analyzer) inferRef(scope *ir.Table, n *ir.Node) error {
 
 	sub := n.List[0]
 
-	if !sub.IsLValue() {
-		return diagnostic.NewError(sub.Pos, "cannot take reference of non-addressable expression")
-	}
-
-	if err := a.inferExpr(scope, sub); err != nil {
+	// a pointer can be written through later, so what it points at has to be writable
+	if err := a.inferWritable(scope, sub, "take reference of"); err != nil {
 		return err
 	}
-
-	if isConst(sub) {
-		return diagnostic.NewError(sub.Pos, "cannot take reference of constant %s", sub.Ident())
-	}
-	// a pointer can be written through later, so we mark it as mutated to be safe
-	markMutated(sub)
 
 	n.Type = types.Pointer(sub.Type)
 
