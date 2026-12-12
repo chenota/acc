@@ -1701,6 +1701,210 @@ func TestAnalyze_UintLiteralRangeFollowsIntSize(t *testing.T) {
 	})
 }
 
+func TestAnalyze_BitwiseBop_SettlesUntypedOperand(t *testing.T) {
+	funcs := mustAnalyze(t, `fun main () -> int { let a uint8 = 1; let b = a & 0xF; return 0; }`)
+
+	require.Len(t, funcs, 1)
+	main := funcs[0]
+
+	require.Len(t, main.Body().List, 3)
+	decl := main.Body().List[1]
+
+	require.Len(t, decl.List, 3)
+	e := decl.List[2]
+	assert.Equal(t, ir.OpBitAnd, e.Op)
+	assert.True(t, types.Equal(types.Uint8(), e.Type))
+
+	require.Len(t, e.List, 2)
+	assert.True(t, types.Equal(types.Uint8(), e.List[1].Type))
+}
+
+func TestAnalyze_BitNot_Inferred(t *testing.T) {
+	funcs := mustAnalyze(t, `fun main () -> int { let a uint16 = 1; let b = ~a; return 0; }`)
+
+	require.Len(t, funcs, 1)
+	main := funcs[0]
+
+	require.Len(t, main.Body().List, 3)
+	decl := main.Body().List[1]
+
+	require.Len(t, decl.List, 3)
+	e := decl.List[2]
+	assert.Equal(t, ir.OpBitNot, e.Op)
+	assert.True(t, types.Equal(types.Uint16(), e.Type))
+}
+
+func TestAnalyze_BitNot_ChecksUntypedOperand(t *testing.T) {
+	funcs := mustAnalyze(t, `fun main () -> int { let m uint8 = ~0; return 0; }`)
+
+	require.Len(t, funcs, 1)
+	main := funcs[0]
+
+	require.Len(t, main.Body().List, 2)
+	decl := main.Body().List[0]
+
+	require.Len(t, decl.List, 3)
+	e := decl.List[2]
+	assert.True(t, types.Equal(types.Uint8(), e.Type))
+
+	require.Len(t, e.List, 1)
+	assert.True(t, types.Equal(types.Uint8(), e.List[0].Type))
+}
+
+func TestAnalyze_Shift_TypedAsShiftedValue(t *testing.T) {
+	funcs := mustAnalyze(t, `fun main () -> int { let a int8 = 1; let n uint64 = 2; let b = a << n; return 0; }`)
+
+	require.Len(t, funcs, 1)
+	main := funcs[0]
+
+	require.Len(t, main.Body().List, 4)
+	decl := main.Body().List[2]
+
+	require.Len(t, decl.List, 3)
+	e := decl.List[2]
+	assert.Equal(t, ir.OpShl, e.Op)
+	assert.True(t, types.Equal(types.Int8(), e.Type))
+
+	require.Len(t, e.List, 2)
+	assert.True(t, types.Equal(types.Int8(), e.List[0].Type))
+	assert.True(t, types.Equal(types.Uint64(), e.List[1].Type))
+}
+
+func TestAnalyze_Shift_UntypedCountSettlesOnUint(t *testing.T) {
+	funcs := mustAnalyze(t, `fun main () -> int { let a int = 1; let b = a >> 3; return 0; }`)
+
+	require.Len(t, funcs, 1)
+	main := funcs[0]
+
+	require.Len(t, main.Body().List, 3)
+	decl := main.Body().List[1]
+
+	require.Len(t, decl.List, 3)
+	e := decl.List[2]
+	assert.Equal(t, ir.OpShr, e.Op)
+	assert.True(t, types.Equal(types.Int(), e.Type))
+
+	require.Len(t, e.List, 2)
+	assert.True(t, types.Equal(types.Uint(), e.List[1].Type))
+}
+
+func TestAnalyze_Shift_UntypedValueTakesContext(t *testing.T) {
+	funcs := mustAnalyze(t, `fun main () -> int { let b uint8 = 1 << 7; return 0; }`)
+
+	require.Len(t, funcs, 1)
+	main := funcs[0]
+
+	require.Len(t, main.Body().List, 2)
+	decl := main.Body().List[0]
+
+	require.Len(t, decl.List, 3)
+	e := decl.List[2]
+	assert.True(t, types.Equal(types.Uint8(), e.Type))
+
+	require.Len(t, e.List, 2)
+	assert.True(t, types.Equal(types.Uint8(), e.List[0].Type))
+	assert.True(t, types.Equal(types.Uint(), e.List[1].Type))
+}
+
+func TestAnalyze_Shift_UntypedValueDefaultsToInt(t *testing.T) {
+	funcs := mustAnalyze(t, `fun main () -> int { let b = 1 << 3; return 0; }`)
+
+	require.Len(t, funcs, 1)
+	main := funcs[0]
+
+	require.Len(t, main.Body().List, 2)
+	decl := main.Body().List[0]
+
+	require.Len(t, decl.List, 3)
+	e := decl.List[2]
+	assert.True(t, types.Equal(types.Int(), e.Type))
+
+	require.Len(t, e.List, 2)
+	assert.True(t, types.Equal(types.Int(), e.List[0].Type))
+	assert.True(t, types.Equal(types.Uint(), e.List[1].Type))
+}
+
+func TestAnalyze_Bitwise(t *testing.T) {
+	tests := []struct {
+		name string
+		test string
+	}{
+		{"and assign", `fun main () -> int { let a uint8 = 1; a &= 0xF0; return 0; }`},
+		{"or assign", `fun main () -> int { let a int16 = 1; a |= 2; return 0; }`},
+		{"xor assign", `fun main () -> int { let a int = 1; a ^= -1; return 0; }`},
+		{"shift assign with untyped count", `fun main () -> int { let a uint32 = 1; a <<= 31; return 0; }`},
+		{"shift assign with narrower count", `fun main () -> int { let a int64 = 1; let n uint8 = 3; a >>= n; return 0; }`},
+		{"count one below width", `fun main () -> uint8 { let a uint8 = 1; a << 7 }`},
+		{"constant expression count below width", `fun main () -> uint8 { let a uint8 = 1; a << (3 + 4) }`},
+		{"cast count below width", `fun main () -> int { let a int = 1; a << (uint) 63 }`},
+		{"count wider than value", `fun main () -> uint8 { let a uint8 = 1; let n uint64 = 300; a >> n }`},
+		{"signed shifted value", `fun main () -> int8 { let a int8 = -128; a >> 7 }`},
+		{"not of shift", `fun main () -> uint16 { ~(1 << 15) }`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := analyzeSrc(t, tt.test)
+			assert.NoError(t, err)
+		})
+	}
+}
+
+func TestAnalyze_Bitwise_Err(t *testing.T) {
+	tests := []struct {
+		name string
+		test string
+	}{
+		{"and on bools", `fun main () -> int { let b = true & false; return 0; }`},
+		{"or on mixed widths", `fun main () -> int { let a uint8 = 1; let b uint16 = 2; let c = a | b; return 0; }`},
+		{"xor on pointers", `fun main () -> int { let a = 1; let p = &a; let q = p ^ p; return 0; }`},
+		{"not on bool", `fun main () -> int { let b = ~true; return 0; }`},
+		{"compound assign on mixed types", `fun main () -> int { let a uint8 = 1; let b uint16 = 2; a &= b; return 0; }`},
+		{"shift a bool", `fun main () -> int { let b = true << 1; return 0; }`},
+		{"signed count", `fun main () -> int { let a int = 1; let n int = 1; a << n }`},
+		{"bool count", `fun main () -> int { let a int = 1; a << true }`},
+		{"negative literal count", `fun main () -> int { let a int = 1; a << -1 }`},
+		{"count equal to width", `fun main () -> uint8 { let a uint8 = 1; a << 8 }`},
+		{"count beyond int width", `fun main () -> int { 1 << 64 }`},
+		{"count beyond width of context", `fun main () -> int { let a int16 = 1 >> 16; return 0; }`},
+		{"shift assign count equal to width", `fun main () -> int { let a uint16 = 1; a <<= 16; return 0; }`},
+		{"shift assign signed count", `fun main () -> int { let a int = 1; let n int = 1; a >>= n; return 0; }`},
+		{"shift assign to non-integer", `fun main () -> int { let b = true; b <<= 1; return 0; }`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := analyzeSrc(t, tt.test)
+			assert.Error(t, err)
+		})
+	}
+}
+
+func TestAnalyze_ShiftCountTooLarge_Message(t *testing.T) {
+	_, err := analyzeSrc(t, `fun main () -> uint8 { let a uint8 = 1; a << 8 }`)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "shift count 8 is too large for uint8, which is 8 bits wide")
+}
+
+// TestAnalyze_ShiftCountLimitFollowsIntSize covers the largest constant count for int following int's width on the target
+func TestAnalyze_ShiftCountLimitFollowsIntSize(t *testing.T) {
+	src := `fun main () -> int { let a int = 1; a << 40 }`
+
+	t.Run("wide int", func(t *testing.T) {
+		withIntSize(t, 8)
+
+		_, err := analyzeSrc(t, src)
+		assert.NoError(t, err)
+	})
+
+	t.Run("narrow int", func(t *testing.T) {
+		withIntSize(t, 4)
+
+		_, err := analyzeSrc(t, src)
+		assert.Error(t, err)
+	})
+}
+
 func TestAnalyze_Cast(t *testing.T) {
 	funcs := mustAnalyze(t, `fun main () -> int { let x int32 = 1; return (int) x; }`)
 

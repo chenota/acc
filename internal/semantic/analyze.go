@@ -51,8 +51,10 @@ func (a *analyzer) analyzeStmt(scope *ir.Table, n *ir.Node) error {
 		return a.analyzeRecGroup(scope, n)
 	case ir.OpAssignment:
 		return a.analyzeAssignment(scope, n)
-	case ir.OpPlusEq, ir.OpMinusEq, ir.OpDivEq, ir.OpTimesEq:
+	case ir.OpPlusEq, ir.OpMinusEq, ir.OpDivEq, ir.OpTimesEq, ir.OpBitAndEq, ir.OpBitOrEq, ir.OpBitXorEq:
 		return a.analyzeAssignOp(scope, n)
+	case ir.OpShlEq, ir.OpShrEq:
+		return a.analyzeShiftAssign(scope, n)
 	case ir.OpCall:
 		return a.inferCall(scope, n)
 	case ir.OpConditional:
@@ -77,26 +79,10 @@ func (a *analyzer) analyzeStmt(scope *ir.Table, n *ir.Node) error {
 }
 
 func (a *analyzer) analyzeAssignment(scope *ir.Table, n *ir.Node) error {
-	if len(n.List) != 2 {
-		return diagnostic.NewError(n.Pos, "variable assignment missing target or expression")
-	}
-	target := n.List[0]
-	e := n.List[1]
-
-	// the parser accepts any expression as a target; reject non-lvalues before resolving it
-	if !target.IsLValue() {
-		return diagnostic.NewError(target.Pos, "invalid assignment target: expression is not assignable")
-	}
-
-	// an lvalue carries its own type, so the target is always synthesized
-	if err := a.inferExpr(scope, target); err != nil {
+	target, e, err := a.analyzeAssignTarget(scope, n)
+	if err != nil {
 		return err
 	}
-
-	if isConst(target) {
-		return diagnostic.NewError(target.Pos, "invalid assignment target: cannot assign to constant %s", target.Ident())
-	}
-	markMutated(target)
 
 	// the target's type is what the context expects of the right-hand side
 	if err := a.checkExpr(scope, e, target.Type); err != nil {
@@ -122,6 +108,44 @@ func (a *analyzer) analyzeAssignOp(scope *ir.Table, n *ir.Node) error {
 	}
 
 	return nil
+}
+
+func (a *analyzer) analyzeShiftAssign(scope *ir.Table, n *ir.Node) error {
+	target, count, err := a.analyzeAssignTarget(scope, n)
+	if err != nil {
+		return err
+	}
+
+	if !target.Type.IsConcreteNumeric() {
+		return diagnostic.NewError(n.Pos, "shift unavailable for type: %v", target.Type)
+	}
+
+	return a.settleShiftCount(scope, target, count)
+}
+
+// analyzeAssignTarget resolves an assignment's target, rejecting one that can't be written to, and marks it mutated
+func (a *analyzer) analyzeAssignTarget(scope *ir.Table, n *ir.Node) (*ir.Node, *ir.Node, error) {
+	if len(n.List) != 2 {
+		return nil, nil, diagnostic.NewError(n.Pos, "variable assignment missing target or expression")
+	}
+	target := n.List[0]
+	e := n.List[1]
+
+	if !target.IsLValue() {
+		return nil, nil, diagnostic.NewError(target.Pos, "invalid assignment target: expression is not assignable")
+	}
+
+	// always synthesize the type since the lvalue already has a type
+	if err := a.inferExpr(scope, target); err != nil {
+		return nil, nil, err
+	}
+
+	if isConst(target) {
+		return nil, nil, diagnostic.NewError(target.Pos, "invalid assignment target: cannot assign to constant %s", target.Ident())
+	}
+	markMutated(target)
+
+	return target, e, nil
 }
 
 func (a *analyzer) analyzeDeclaration(scope *ir.Table, n *ir.Node) error {
@@ -231,8 +255,12 @@ func (a *analyzer) inferExpr(scope *ir.Table, n *ir.Node) error {
 	case ir.OpNil:
 		n.Type = types.UntypedNil()
 		return nil
-	case ir.OpPlus, ir.OpMinus, ir.OpTimes, ir.OpDiv:
+	case ir.OpPlus, ir.OpMinus, ir.OpTimes, ir.OpDiv, ir.OpBitAnd, ir.OpBitOr, ir.OpBitXor:
 		return a.inferBop(scope, n)
+	case ir.OpShl, ir.OpShr:
+		return a.inferShift(scope, n)
+	case ir.OpBitNot:
+		return a.inferBitNot(scope, n)
 	case ir.OpAnd, ir.OpOr:
 		return a.inferLogical(scope, n)
 	case ir.OpNot:
@@ -643,8 +671,12 @@ func (a *analyzer) checkExpr(scope *ir.Table, n *ir.Node, want *types.Type) erro
 		return checkIntValue(n, n.Val.(*big.Int), n.Pos, want)
 	case ir.OpNil:
 		return a.checkNil(n, want)
-	case ir.OpPlus, ir.OpMinus, ir.OpTimes, ir.OpDiv:
+	case ir.OpPlus, ir.OpMinus, ir.OpTimes, ir.OpDiv, ir.OpBitAnd, ir.OpBitOr, ir.OpBitXor:
 		return a.checkBop(scope, n, want)
+	case ir.OpShl, ir.OpShr:
+		return a.checkShift(scope, n, want)
+	case ir.OpBitNot:
+		return a.checkBitNot(scope, n, want)
 	case ir.OpNegate:
 		return a.checkNegate(scope, n, want)
 	case ir.OpTuple:
@@ -927,6 +959,123 @@ func negateOperand(n *ir.Node) (*ir.Node, error) {
 	}
 
 	return n.List[0], nil
+}
+
+func (a *analyzer) inferBitNot(scope *ir.Table, n *ir.Node) error {
+	e, err := bitNotOperand(n)
+	if err != nil {
+		return err
+	}
+
+	if err := a.inferExpr(scope, e); err != nil {
+		return err
+	}
+
+	return settleBitNot(n, e)
+}
+
+func (a *analyzer) checkBitNot(scope *ir.Table, n *ir.Node, want *types.Type) error {
+	e, err := bitNotOperand(n)
+	if err != nil {
+		return err
+	}
+
+	if err := a.checkExpr(scope, e, want); err != nil {
+		return err
+	}
+
+	return settleBitNot(n, e)
+}
+
+func settleBitNot(n *ir.Node, e *ir.Node) error {
+	if !isNumeric(e.Type) {
+		return diagnostic.NewError(n.Pos, "bitwise not unavailable for type: %v", e.Type)
+	}
+
+	n.Type = e.Type
+
+	return nil
+}
+
+func bitNotOperand(n *ir.Node) (*ir.Node, error) {
+	if len(n.List) != 1 {
+		return nil, diagnostic.NewError(n.Pos, "bitwise not without an argument")
+	}
+
+	return n.List[0], nil
+}
+
+func (a *analyzer) inferShift(scope *ir.Table, n *ir.Node) error {
+	value, count, err := bopOperands(n)
+	if err != nil {
+		return err
+	}
+
+	if err := a.inferExpr(scope, value); err != nil {
+		return err
+	}
+
+	return a.settleShift(scope, n, value, count)
+}
+
+func (a *analyzer) checkShift(scope *ir.Table, n *ir.Node, want *types.Type) error {
+	value, count, err := bopOperands(n)
+	if err != nil {
+		return err
+	}
+
+	if err := a.checkExpr(scope, value, want); err != nil {
+		return err
+	}
+
+	return a.settleShift(scope, n, value, count)
+}
+
+func (a *analyzer) settleShift(scope *ir.Table, n *ir.Node, value *ir.Node, count *ir.Node) error {
+	if !isNumeric(value.Type) {
+		return diagnostic.NewError(n.Pos, "shift unavailable for type: %v", value.Type)
+	}
+
+	if err := a.settleShiftCount(scope, value, count); err != nil {
+		return err
+	}
+
+	n.Type = value.Type
+
+	return nil
+}
+
+func (a *analyzer) settleShiftCount(scope *ir.Table, value *ir.Node, count *ir.Node) error {
+	if err := a.inferExpr(scope, count); err != nil {
+		return err
+	}
+
+	if count.Type.IsUntypedNumeric() {
+		if err := a.checkExpr(scope, count, types.Uint()); err != nil {
+			return err
+		}
+	}
+
+	if !count.Type.IsUnsigned() {
+		return diagnostic.NewError(count.Pos, "shift count must be an unsigned integer type, got %v", count.Type)
+	}
+
+	// an untyped value has no width yet; this runs again once it settles on a type
+	if !value.Type.IsConcreteNumeric() {
+		return nil
+	}
+
+	// only a literal count is size checked
+	if count.Op != ir.OpInt {
+		return nil
+	}
+
+	bits := value.Type.Size() * 8
+	if c := count.Val.(*big.Int); c.Cmp(big.NewInt(int64(bits))) >= 0 {
+		return diagnostic.NewError(count.Pos, "shift count %v is too large for %v, which is %d bits wide", c, value.Type, bits)
+	}
+
+	return nil
 }
 
 func (a *analyzer) inferCast(scope *ir.Table, n *ir.Node) error {
