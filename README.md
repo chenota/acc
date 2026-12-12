@@ -451,7 +451,7 @@ Type     = "fun" "(" [ Typelist ] ")" [ "->" Type ]
 Typelist = Type { "," Type } [ "," ] ;
 ```
 
-### Vertical Slice 13: More Integer Sizes [Work in Progress]
+### Vertical Slice 13: More Integer Sizes [Complete]
 
 To support file reading `acc` is going to need some more integer sizes.
 
@@ -498,9 +498,68 @@ IntType  = "int" | "int8" | "int16" | "int32" | "int64"
 Typelist = Type { "," Type } [ "," ] ;
 ```
 
-### Vertical Slice 14: Bitwise Operations [Not Started]
+### Vertical Slice 14: Bitwise Operations [Work in Progress]
 
 Add bitwise operations into `acc` to support a runtime rewrite.
+
+#### Program Grammar (PEG)
+
+```
+Program       <- Function+
+Function      <- "fun" Ident "(" Paramlist ")" ( "->" Type )? Block
+Paramlist     <- ( Param ( "," Param )* )?
+Param         <- Ident Type
+Block         <- "{" Statement* Expression? "}"
+Statement     <- Declaration / Assignment / AssignmentOp / Return / Break / Continue / ExprStatement
+Declaration   <- "let" "rec"? Ident Type? "=" Expression ";"
+Assignment    <- Expression "=" Expression ";"
+AssignmentOp  <- Expression ( "+=" / "-=" / "*=" / "/=" / "&=" / "|=" / "^=" / "<<=" / ">>=" ) Expression ";"
+Return        <- "return" Expression? ";"
+Break         <- "break" Expression? ";"
+Continue      <- "continue" ";"
+ExprStatement <- Expression ";"
+```
+
+#### Expression Grammar (EBNF)
+
+```
+Expression  = Or ;
+Or          = And { "||" And } ;
+And         = Cmp { "&&" Cmp } ;
+Cmp         = BitOr [ ( "==" | "!=" | "<" | "<=" | ">" | ">=" ) BitOr ] ;
+BitOr       = BitXor { "|" BitXor } ;
+BitXor      = BitAnd { "^" BitAnd } ;
+BitAnd      = Shift { "&" Shift } ;
+Shift       = Add { ( "<<" | ">>" ) Add } ;
+Add         = Mul { ( "+" | "-" ) Mul } ;
+Mul         = Unary { ( "*" | "/" ) Unary } ;
+Unary       = ( "-" | "&" | "*" | "!" | "~" ) Unary
+            | Cast
+            | Postfix ;
+Cast        = "(" Type ")" Unary ;
+Postfix     = Atom { Call | Field } ;
+Call        = "(" [ Exprlist ] ")" ;
+Field       = "." Integer ;
+Exprlist    = Expression { "," Expression } [ "," ] ;
+Atom        = Integer
+            | Ident
+            | "true" | "false"
+            | "nil"
+            | Lambda
+            | Conditional
+            | Loop
+            | "(" [ Exprlist ] ")" ;
+Lambda      = "fun" "(" Paramlist ")" [ "->" Type ] Block ;
+Conditional = "if" Expression Block { "elif" Expression Block } [ "else" Block ] ;
+Loop        = "loop" Block ;
+```
+
+#### Notes
+
+For shifts: 
+- Signedness decides arithmetic vs logical (signed = arithmetic, unsigned = logical)
+- Require that counts be unsigned integer types
+- Counts that are too large are masked
 
 ### Vertical Slice 15: Arrays [Not Started]
 
