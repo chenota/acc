@@ -1,0 +1,6 @@
+fun main () -> uint8 {
+    let all uint64 = 0xFFFF_FFFF_FFFF_FFFF;
+    let nibble uint64 = 0x1111_1111_1111_1111;
+    let lowest int8 = -0x80;
+    if lowest == -128 { (uint8) (all / nibble) } else { 1 }
+}

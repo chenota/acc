@@ -118,6 +118,9 @@ var rules = []tokenRule{
 	{KDot, mustAnchor(`\.`)},
 	{KComma, mustAnchor(`,`)},
 	{KInteger, mustAnchor(`[0-9]+(_[0-9]+)*`)},
+	// accept uppercase prefixes here for a more clear error message
+	// TODO: whenever I get around to improving error messages, maybe add one specifically for malformed prefixes
+	{KInteger, mustAnchor(`0[xXbBoO][0-9a-zA-Z_]*`)},
 	{KIdentifier, mustAnchor(`[a-zA-Z_][a-zA-Z0-9_]*`)},
 	{KNewLines, mustAnchor(`\n+`)},
 	{KWhitespace, mustAnchor(`[[:blank:]]+`)},

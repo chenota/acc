@@ -96,7 +96,25 @@ func (t *TokenList) Retreat() {
 	}
 }
 
+// ParseInteger reads an integer literal
 func (t Token) ParseInteger() (*big.Int, bool) {
-	reducedText := strings.ReplaceAll(t.Text, `_`, ``)
-	return new(big.Int).SetString(reducedText, 10)
+	digits, base := t.Text, 10
+
+	switch {
+	case strings.HasPrefix(digits, "0x"):
+		digits = digits[2:]
+		base = 16
+	case strings.HasPrefix(digits, "0o"):
+		digits = digits[2:]
+		base = 8
+	case strings.HasPrefix(digits, "0b"):
+		digits = digits[2:]
+		base = 2
+	}
+
+	if digits == "" || strings.HasPrefix(digits, "_") || strings.HasSuffix(digits, "_") || strings.Contains(digits, "__") {
+		return nil, false
+	}
+
+	return new(big.Int).SetString(strings.ReplaceAll(digits, "_", ""), base)
 }

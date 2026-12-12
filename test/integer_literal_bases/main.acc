@@ -1,0 +1,6 @@
+fun main () -> int {
+    let hex = 0x1F;
+    let binary = 0b1010;
+    let octal = 0o17;
+    hex + binary + octal
+}

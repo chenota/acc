@@ -97,6 +97,8 @@ func TestParser_ExprErr(t *testing.T) {
 		{"or missing right operand", `fun main () -> int { return a || ; }`},
 		{"and missing left operand", `fun main () -> int { return && b; }`},
 		{"comparison missing right operand", `fun main () -> int { return a < ; }`},
+		{"malformed hex literal", `fun main () -> int { return 0xG1; }`},
+		{"binary literal with non-binary digit", `fun main () -> int { return 0b12; }`},
 	}
 
 	for _, tt := range tests {
@@ -1036,8 +1038,44 @@ func TestParser_DotInt(t *testing.T) {
 	assert.Equal(t, ir.OpInt, dot.List[1].Op)
 }
 
+func TestParser_DotIntBases(t *testing.T) {
+	tests := []struct {
+		name string
+		test string
+		want int64
+	}{
+		{"underscore", `fun () { return x.1_0; }`, 10},
+		{"hex", `fun () { return x.0x1f; }`, 31},
+		{"binary", `fun () { return x.0b11; }`, 3},
+		{"octal", `fun () { return x.0o17; }`, 15},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tokens := requireTokenize(t, tt.test)
+
+			funcs, err := ParseProgram(tokens)
+			require.NoError(t, err)
+
+			require.Len(t, funcs, 1)
+			fun := funcs[0]
+
+			require.Len(t, fun.Body().List, 1)
+			dot := fun.Body().List[0].List[0]
+
+			assert.Equal(t, ir.OpDot, dot.Op)
+			require.Len(t, dot.List, 2)
+
+			index := dot.List[1]
+			assert.Equal(t, ir.OpInt, index.Op)
+			require.IsType(t, &big.Int{}, index.Val)
+			assert.Equal(t, tt.want, index.Val.(*big.Int).Int64())
+		})
+	}
+}
+
 func TestParser_DotBadInt(t *testing.T) {
-	tokens := requireTokenize(t, `fun () { return x.1_0; }`)
+	tokens := requireTokenize(t, `fun () { return x.0xG; }`)
 
 	_, err := ParseProgram(tokens)
 	require.Error(t, err)

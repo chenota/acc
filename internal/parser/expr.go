@@ -1,8 +1,6 @@
 package parser
 
 import (
-	"strings"
-
 	"github.com/chenota/acc/internal/diagnostic"
 	"github.com/chenota/acc/internal/ir"
 	"github.com/chenota/acc/internal/lexer"
@@ -62,7 +60,7 @@ func (p *parser) nud(left lexer.Token) (*ir.Node, error) {
 	case lexer.KInteger:
 		intVal, ok := left.ParseInteger()
 		if !ok {
-			return nil, diagnostic.NewError(left.Pos, "cannot parse integer literal")
+			return nil, diagnostic.NewError(left.Pos, "cannot parse integer literal %s", left.Text)
 		}
 
 		return &ir.Node{
@@ -318,12 +316,7 @@ func (p *parser) led(left *ir.Node, op lexer.Token) (*ir.Node, error) {
 		}
 
 		switch tok.Kind {
-		case lexer.KInteger:
-			if strings.Contains(tok.Text, "_") {
-				return nil, diagnostic.NewError(tok.Pos, "integer literals in dot operators cannot contain underscores")
-			}
-			fallthrough
-		case lexer.KIdentifier:
+		case lexer.KInteger, lexer.KIdentifier:
 			right, err := p.nud(tok)
 			if err != nil {
 				return nil, err

@@ -1,0 +1,4 @@
+fun main () -> int {
+    let t = (3, 4, 5);
+    t.0o0 + t.0b1 + t.0x2 + t.0_1
+}

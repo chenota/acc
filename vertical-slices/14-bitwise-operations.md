@@ -54,6 +54,17 @@ Conditional = "if" Expression Block { "elif" Expression Block } [ "else" Block ]
 Loop        = "loop" Block ;
 ```
 
+## Integer Literals (EBNF)
+
+```
+Integer     = Decimal | Hex | Binary | Octal ;
+Decimal     = Digits(0-9) ;
+Hex         = "0x" Digits(0-9 a-f A-F) ;
+Binary      = "0b" Digits(0-1) ;
+Octal       = "0o" Digits(0-7) ;
+Digits(d)   = d { [ "_" ] d } ;
+```
+
 ## Notes
 
 For shifts: 
