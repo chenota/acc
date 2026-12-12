@@ -1065,7 +1065,7 @@ func (b *builder) genDivideCheck(divisor *Value) {
 	b.currentBlock.setBranch(isZero, fail, pass)
 
 	// TODO: make everything die on SIGFPE
-	b.targetFunc.appendValue(OpTermiante, types.Unit(), fail)
+	b.targetFunc.appendValue(OpTerminate, types.Unit(), fail)
 	fail.Kind = BlockTerminate
 
 	b.currentBlock = pass

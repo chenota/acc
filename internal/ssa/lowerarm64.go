@@ -56,7 +56,7 @@ func lowerValueARM64(v *Value) {
 		v.Op = OpARM64BL
 	case OpClosureCall:
 		v.Op = OpARM64BLR
-	case OpTermiante:
+	case OpTerminate:
 		v.Op = OpARM64BRK
 	}
 }

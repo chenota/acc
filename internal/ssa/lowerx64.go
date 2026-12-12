@@ -61,7 +61,7 @@ func lowerValueX64(v *Value) {
 		v.Op = OpX64CALLstatic
 	case OpClosureCall:
 		v.Op = OpX64CALLclosure
-	case OpTermiante:
+	case OpTerminate:
 		v.Op = OpX64UD2
 	}
 }

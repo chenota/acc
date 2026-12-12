@@ -16,9 +16,9 @@ const (
 	OpLiteral
 	OpConstBool
 	OpLoad
-	OpStaticLoad // reads Offset into Slot
+	OpStaticLoad
 	OpStore
-	OpStaticStore // writes Stored to Offset into Slot
+	OpStaticStore
 	OpAdd
 	OpSubtract
 	OpMultiply
@@ -33,40 +33,40 @@ const (
 	OpNot
 	OpConvert
 	OpCopy
-	OpStaticCall  // direct call to Func
-	OpParam       // incoming function argument - more of a placeholder for a location than an acutal value in its own right
-	OpResult      // outgoing function result - the mirror of OpParam
-	OpCallResult  // incoming call result
-	OpLocalAddr   // address at Offset into Slot
-	OpFieldAddr   // address at Offset from Ptr
-	OpClosurePtr  // incoming environment pointer the caller left in the context register
-	OpClosureCall // indirect call to Code, handing it Env and CallArgs
+	OpStaticCall
+	OpParam      // incoming function argument - more of a placeholder for a location than an actual value in its own right
+	OpResult     // outgoing function result - the mirror of OpParam
+	OpCallResult // incoming call result
+	OpLocalAddr
+	OpFieldAddr
+	OpClosurePtr // incoming environment pointer the caller left in the context register
+	OpClosureCall
 	OpUnit
-	OpLabelAddr // address of Func
+	OpLabelAddr
 	OpPhi
-	OpTermiante // immediately terminates the program
+	OpTerminate // immediately terminates the program
 
 	// x64 ops
 
 	OpX64ADD
 	OpX64SUB
 	OpX64IMUL
-	OpX64IDIV // signed divide of Args[0] by Args[1]
-	OpX64DIV  // unsigned divide of Args[0] by Args[1]
+	OpX64IDIV // signed divide
+	OpX64DIV  // unsigned divide
 	OpX64NEG
-	OpX64MOVSX    // Args[0] sign-extended to v's width
-	OpX64MOVZX    // Args[0] zero-extended to v's width
-	OpX64MOVLQZX  // the long in Args[0] zero-extended to a quad
-	OpX64XORconst // xor of Args[0] with Const
-	OpX64CMP      // compares Args[0] with Args[1], leaving the outcome in the flags
-	OpX64SETcc    // true when the flags in Args[0] satisfy Cond
-	OpX64TEST     // ands Args[0] with itself, leaving whether it's zero in the flags
-	OpX64MOVconst // Const
-	OpX64MOVload  // reads from Offset past Ptr
-	OpX64MOVstore // writes Stored to Offset past Ptr
-	OpX64LEAQslot // address at Offset into Slot
-	OpX64LEAQ     // address at Offset from Ptr
-	OpX64LEAQrip  // address of Func
+	OpX64MOVSX   // sign-extends its operand to v's width
+	OpX64MOVZX   // zero-extends its operand to v's width
+	OpX64MOVLQZX // zero-extends a long to a quad
+	OpX64XORconst
+	OpX64CMP   // compares its operands, leaving the outcome in the flags
+	OpX64SETcc // true when the flags it reads satisfy Cond
+	OpX64TEST  // ands its operand with itself, leaving whether it's zero in the flags
+	OpX64MOVconst
+	OpX64MOVload
+	OpX64MOVstore
+	OpX64LEAQslot
+	OpX64LEAQ
+	OpX64LEAQrip
 	OpX64CALLstatic
 	OpX64CALLclosure
 	OpX64UD2
@@ -76,24 +76,24 @@ const (
 	OpARM64ADD
 	OpARM64SUB
 	OpARM64MUL
-	OpARM64SDIV // signed divide of Args[0] by Args[1]
-	OpARM64UDIV // unsigned divide of Args[0] by Args[1]
+	OpARM64SDIV // signed divide
+	OpARM64UDIV // unsigned divide
 	OpARM64NEG
-	OpARM64SXTB     // the byte in Args[0] sign-extended to v's width
-	OpARM64SXTH     // the halfword in Args[0] sign-extended to v's width
-	OpARM64UXTB     // the byte in Args[0] zero-extended to v's width
-	OpARM64UXTH     // the halfword in Args[0] zero-extended to v's width
-	OpARM64SXTW     // the word in Args[0] sign-extended to a doubleword
-	OpARM64UXTW     // the word in Args[0] zero-extended to a doubleword
-	OpARM64EORconst // xor of Args[0] with Const
-	OpARM64CMP      // compares Args[0] with Args[1], leaving the outcome in the flags
-	OpARM64CSET     // true when the flags in Args[0] satisfy Cond
-	OpARM64MOVconst // Const
-	OpARM64LDR      // reads from Offset past Ptr
-	OpARM64STR      // writes Stored to Offset past Ptr
-	OpARM64ADDslot  // address at Offset into Slot
-	OpARM64ADDconst // address at Offset from Ptr
-	OpARM64ADRP     // address of Func, an adrp of its page plus an add of the rest
+	OpARM64SXTB // sign-extends a byte to v's width
+	OpARM64SXTH // sign-extends a halfword to v's width
+	OpARM64UXTB // zero-extends a byte to v's width
+	OpARM64UXTH // zero-extends a halfword to v's width
+	OpARM64SXTW // sign-extends a word to a doubleword
+	OpARM64UXTW // zero-extends a word to a doubleword
+	OpARM64EORconst
+	OpARM64CMP  // compares its operands, leaving the outcome in the flags
+	OpARM64CSET // true when the flags it reads satisfy Cond
+	OpARM64MOVconst
+	OpARM64LDR
+	OpARM64STR
+	OpARM64ADDslot
+	OpARM64ADDconst
+	OpARM64ADRP // Func's address, as an adrp of its page plus an add of the rest
 	OpARM64BL
 	OpARM64BLR
 	OpARM64BRK
@@ -206,7 +206,7 @@ var opcodeTable = [...]opInfo{
 	OpUnit:         {name: "Unit"},
 	OpLabelAddr:    {name: "LabelAddr", aux: auxFunc, rematerializable: true},
 	OpPhi:          {name: "Phi", args: variadic, aux: auxOptionalSlot},
-	OpTermiante:    {name: "Terminate", noResult: true},
+	OpTerminate:    {name: "Terminate", noResult: true},
 
 	OpX64ADD:  {name: "X64ADD", args: 2, reg: regInfo{twoAddress: true}, clobberFlags: true},
 	OpX64SUB:  {name: "X64SUB", args: 2, reg: regInfo{twoAddress: true}, clobberFlags: true},
