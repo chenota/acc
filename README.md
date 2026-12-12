@@ -68,11 +68,10 @@ To help with maintainability, I'm planning to write this compiler in a series of
 | 13 | [More Integer Sizes](vertical-slices/13-more-integer-sizes.md) | Complete |
 | 14 | [Bitwise Operations](vertical-slices/14-bitwise-operations.md) | Work in Progress |
 | 15 | [Arrays](vertical-slices/15-arrays.md) | Not Started |
-| 16 | [Improved Garbage Collector](vertical-slices/16-improved-garbage-collector.md) | Not Started |
-| 17 | [Strings and File Output](vertical-slices/17-strings-and-file-output.md) | Not Started |
-| 18 | [File API and File Input](vertical-slices/18-file-api-and-file-input.md) | Not Started |
-| 19 | [Floating Points](vertical-slices/19-floating-points.md) | Not Started |
-| 20 | [Windows](vertical-slices/20-windows.md) | Not Started |
-| 21 | [Runtime in acc](vertical-slices/21-runtime-in-acc.md) | Not Started |
-| 22 | [Assembler](vertical-slices/22-assembler.md) | Not Started |
-| 23 | [Linker](vertical-slices/23-linker.md) | Not Started |
+| 16 | [Strings and File Output](vertical-slices/16-strings-and-file-output.md) | Not Started |
+| 17 | [File API and File Input](vertical-slices/17-file-api-and-file-input.md) | Not Started |
+| 18 | [Floating Points](vertical-slices/18-floating-points.md) | Not Started |
+| 19 | [Runtime and Garbage Collector in acc](vertical-slices/19-runtime-and-garbage-collector-in-acc.md) | Not Started |
+| 20 | [Assembler](vertical-slices/20-assembler.md) | Not Started |
+| 21 | [Linker](vertical-slices/21-linker.md) | Not Started |
+| 22 | [Windows](vertical-slices/22-windows.md) | Not Started |

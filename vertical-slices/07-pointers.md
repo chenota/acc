@@ -1,6 +1,6 @@
 # Vertical Slice 7: Pointers
 
-We need referenced values to make closures work.
+I need referenced values to make closures work.
 
 ## Program Grammar (PEG)
 

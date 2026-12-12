@@ -1,6 +1,6 @@
 # Vertical Slice 11: Control Flow
 
-I'd like to get into file I/O, but it's not reasonable to do so until we have control flow, so that's what I'm doing. Also this is going to be a HUGE shake up of the compiler's structure so it'll be good to get this out of the way early.
+I'd like to get into file I/O, but it's not reasonable to do so until `acc` has control flow, so that's what I'm doing. Also this is going to be a HUGE shake up of the compiler's structure so it'll be good to get this out of the way early.
 
 ## Program Grammar (PEG)
 

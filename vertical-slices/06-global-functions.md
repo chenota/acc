@@ -1,6 +1,6 @@
 # Vertical Slice 6: Global Functions
 
-We can build on Vertical Slice 3 and add the last foundational construct we need before introducing a format print by adding functions.
+I can build on Vertical Slice 3 and add the last foundational construct I need before introducing a format print by adding functions.
 
 ## Program Grammar (PEG)
 

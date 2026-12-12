@@ -1,6 +1,6 @@
 # Vertical Slice 4: Negation
 
-I want to get negative numbers out of the way now and they can help us introduce some foundational concepts like unary operations.
+I want to get negative numbers out of the way now and they can help me introduce some foundational concepts like unary operations.
 
 ## Expression Grammar (EBNF)
 
