@@ -2371,6 +2371,7 @@ func TestParser_IntegerTypes(t *testing.T) {
 		{"int16", types.Int16()},
 		{"int32", types.Int32()},
 		{"int64", types.Int64()},
+		{"uint", types.Uint()},
 		{"uint8", types.Uint8()},
 		{"uint16", types.Uint16()},
 		{"uint32", types.Uint32()},

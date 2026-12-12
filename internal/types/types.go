@@ -30,6 +30,7 @@ const (
 	KUint32
 	KUint64
 	KInt32
+	KUint
 )
 
 var (
@@ -108,7 +109,7 @@ func (t *Type) IsConcreteNumeric() bool {
 	}
 
 	switch t.kind {
-	case KInt, KInt8, KInt16, KInt32, KInt64, KUint8, KUint16, KUint32, KUint64:
+	case KInt, KInt8, KInt16, KInt32, KInt64, KUint, KUint8, KUint16, KUint32, KUint64:
 		return true
 	default:
 		return false
@@ -121,7 +122,7 @@ func (t *Type) IsUnsigned() bool {
 	}
 
 	switch t.kind {
-	case KUint8, KUint16, KUint32, KUint64:
+	case KUint, KUint8, KUint16, KUint32, KUint64:
 		return true
 	default:
 		return false
@@ -146,6 +147,8 @@ func (t *Type) String() string {
 		return "int32"
 	case KInt64:
 		return "int64"
+	case KUint:
+		return "uint"
 	case KUint8:
 		return "uint8"
 	case KUint16:
@@ -322,6 +325,10 @@ func Int64() *Type {
 	return &Type{kind: KInt64}
 }
 
+func Uint() *Type {
+	return &Type{kind: KUint}
+}
+
 func Uint8() *Type {
 	return &Type{kind: KUint8}
 }
@@ -397,7 +404,7 @@ func (t *Type) Size() int {
 		return 4
 	case KInt64, KUint64:
 		return 8
-	case KInt:
+	case KInt, KUint:
 		return IntSize
 	case KPointer:
 		return PointerSize
@@ -425,7 +432,7 @@ func (t *Type) Align() int {
 		return 4
 	case KInt64, KUint64:
 		return 8
-	case KInt:
+	case KInt, KUint:
 		return IntSize
 	case KPointer:
 		return PointerSize

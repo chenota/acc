@@ -58,6 +58,7 @@ const (
 	KUint16Kw
 	KUint32Kw
 	KUint64Kw
+	KUintKw
 )
 
 type tokenRule struct {
@@ -72,6 +73,7 @@ var rules = []tokenRule{
 	{KInt16Kw, mustAnchor(`int16`)},
 	{KInt32Kw, mustAnchor(`int32`)},
 	{KInt64Kw, mustAnchor(`int64`)},
+	{KUintKw, mustAnchor(`uint`)},
 	{KUint8Kw, mustAnchor(`uint8`)},
 	{KUint16Kw, mustAnchor(`uint16`)},
 	{KUint32Kw, mustAnchor(`uint32`)},

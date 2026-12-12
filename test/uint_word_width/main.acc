@@ -1,0 +1,9 @@
+fun half (x uint) -> uint {
+    x / 2
+}
+
+fun main () -> uint8 {
+    let zero uint = 0;
+    let max = zero - 1;
+    if max > zero && half(max) * 2 + 1 == max && (int) max == -1 { 9 } else { 1 }
+}

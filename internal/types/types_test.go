@@ -79,6 +79,27 @@ func TestLeaves_Unit(t *testing.T) {
 	assert.Empty(t, leafOffsets(Unit()))
 }
 
+func TestUint_SizeFollowsIntSize(t *testing.T) {
+	old := IntSize
+	t.Cleanup(func() { IntSize = old })
+	IntSize = 4
+
+	assert.Equal(t, 4, Uint().Size())
+	assert.Equal(t, 4, Uint().Align())
+	assert.Equal(t, Int().Size(), Uint().Size())
+}
+
+func TestUint_IsUnsignedNumeric(t *testing.T) {
+	assert.True(t, Uint().IsUnsigned())
+	assert.True(t, Uint().IsConcreteNumeric())
+	assert.Equal(t, "uint", Uint().String())
+}
+
+func TestEqual_UintDistinctFromUint64(t *testing.T) {
+	assert.False(t, Equal(Uint(), Uint64()))
+	assert.False(t, Equal(Uint(), Int()))
+}
+
 func leafOffsets(t *Type) []int {
 	var offsets []int
 	for offset := range t.Leaves() {

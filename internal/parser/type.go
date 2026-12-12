@@ -59,6 +59,9 @@ func (p *parser) typ() (*types.Type, error) {
 	case lexer.KInt64Kw:
 		p.t.Advance()
 		return types.Int64(), nil
+	case lexer.KUintKw:
+		p.t.Advance()
+		return types.Uint(), nil
 	case lexer.KUint8Kw:
 		p.t.Advance()
 		return types.Uint8(), nil

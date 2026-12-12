@@ -1682,6 +1682,25 @@ func TestAnalyze_IntLiteralRangeFollowsIntSize(t *testing.T) {
 	})
 }
 
+// TestAnalyze_UintLiteralRangeFollowsIntSize covers uint literals being checked against the width of int on the target
+func TestAnalyze_UintLiteralRangeFollowsIntSize(t *testing.T) {
+	src := `fun main () -> uint { 4_294_967_296 }`
+
+	t.Run("wide int", func(t *testing.T) {
+		withIntSize(t, 8)
+
+		_, err := analyzeSrc(t, src)
+		assert.NoError(t, err)
+	})
+
+	t.Run("narrow int", func(t *testing.T) {
+		withIntSize(t, 4)
+
+		_, err := analyzeSrc(t, src)
+		assert.Error(t, err)
+	})
+}
+
 func TestAnalyze_Cast(t *testing.T) {
 	funcs := mustAnalyze(t, `fun main () -> int { let x int32 = 1; return (int) x; }`)
 
@@ -1964,6 +1983,9 @@ func TestAnalyze_IntegerWidths_Err(t *testing.T) {
 		{"mixed call argument", `fun f (x uint8) -> uint8 { x } fun main () -> int { let a int8 = 1; f(a); return 0; }`},
 		{"negate unsigned", `fun main () -> int { let a uint8 = 1; let b = -a; return 0; }`},
 		{"negative literal for unsigned", `fun main () -> int { let a uint8 = -1; return 0; }`},
+		{"uint and uint64", `fun main () -> int { let a uint = 1; let b uint64 = 2; let c = a + b; return 0; }`},
+		{"int and uint", `fun main () -> int { let a int = 1; let b uint = 2; let c = a + b; return 0; }`},
+		{"negate uint", `fun main () -> int { let a uint = 1; let b = -a; return 0; }`},
 	}
 
 	for _, tt := range tests {

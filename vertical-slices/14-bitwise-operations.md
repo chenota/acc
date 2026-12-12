@@ -54,6 +54,19 @@ Conditional = "if" Expression Block { "elif" Expression Block } [ "else" Block ]
 Loop        = "loop" Block ;
 ```
 
+## Type Grammar (EBNF)
+
+```
+Type     = "fun" "(" [ Typelist ] ")" [ "->" Type ]
+         | "*" Type
+         | "(" [ Typelist ] ")"
+         | IntType
+         | "bool" ;
+IntType  = "int" | "int8" | "int16" | "int32" | "int64"
+         | "uint" | "uint8" | "uint16" | "uint32" | "uint64" ;
+Typelist = Type { "," Type } [ "," ] ;
+```
+
 ## Integer Literals (EBNF)
 
 ```
@@ -68,6 +81,7 @@ Digits(d)   = d { [ "_" ] d } ;
 ## Notes
 
 For shifts: 
+- Untyped constant counts are checked against `uint`, which is a new unsigned mirror to `int` that I'm adding
 - Signedness decides arithmetic vs logical (signed = arithmetic, unsigned = logical)
 - Require that counts be unsigned integer types
 - Counts that are too large are masked
