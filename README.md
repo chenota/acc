@@ -66,8 +66,8 @@ To help with maintainability, I'm planning to write this compiler in a series of
 | 11 | [Control Flow](vertical-slices/11-control-flow.md) | Complete |
 | 12 | [Introduce ARM64](vertical-slices/12-introduce-arm64.md) | Complete |
 | 13 | [More Integer Sizes](vertical-slices/13-more-integer-sizes.md) | Complete |
-| 14 | [Bitwise Operations](vertical-slices/14-bitwise-operations.md) | Work in Progress |
-| 15 | [Arrays](vertical-slices/15-arrays.md) | Not Started |
+| 14 | [Bitwise Operations](vertical-slices/14-bitwise-operations.md) | Complete |
+| 15 | [Arrays](vertical-slices/15-arrays.md) | Work in Progress |
 | 16 | [Strings and File Output](vertical-slices/16-strings-and-file-output.md) | Not Started |
 | 17 | [File API and File Input](vertical-slices/17-file-api-and-file-input.md) | Not Started |
 | 18 | [Floating Points](vertical-slices/18-floating-points.md) | Not Started |
