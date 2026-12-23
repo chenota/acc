@@ -34,6 +34,9 @@ const (
 	ARM64AND
 	ARM64ORR
 	ARM64EOR
+	ARM64LSL
+	ARM64ASR  // shifts right, filling with the sign bit
+	ARM64LSR  // shifts right, filling with zeros
 	ARM64ADRP // the 4KB page an address lies in
 	ARM64CMP
 	ARM64CSET // 1 when the condition holds and 0 otherwise
@@ -72,6 +75,9 @@ var arm64Mnemonics = map[ARM64Op]string{
 	ARM64AND:  "and",
 	ARM64ORR:  "orr",
 	ARM64EOR:  "eor",
+	ARM64LSL:  "lsl",
+	ARM64ASR:  "asr",
+	ARM64LSR:  "lsr",
 	ARM64ADRP: "adrp",
 	ARM64CMP:  "cmp",
 	ARM64CSET: "cset",
@@ -420,6 +426,15 @@ var arm64BinaryOps = map[ssa.Op]ARM64Op{
 	ssa.OpARM64AND:  ARM64AND,
 	ssa.OpARM64ORR:  ARM64ORR,
 	ssa.OpARM64EOR:  ARM64EOR,
+	ssa.OpARM64LSL:  ARM64LSL,
+	ssa.OpARM64ASR:  ARM64ASR,
+	ssa.OpARM64LSR:  ARM64LSR,
+}
+
+// arm64ConstOps are the ops whose right operand is the constant lowering left in the value
+var arm64ConstOps = map[ssa.Op]ARM64Op{
+	ssa.OpARM64ANDconst: ARM64AND,
+	ssa.OpARM64EORconst: ARM64EOR,
 }
 
 var arm64UnaryOps = map[ssa.Op]ARM64Op{
@@ -470,7 +485,8 @@ func (arm64) value(e *emitter[ARM64Inst], v *ssa.Value) error {
 		arm64AddConst(e, v.Loc.Reg, s.Loc.Reg, s.Loc.Offset+v.Offset())
 	case ssa.OpARM64ADDconst:
 		arm64AddConst(e, v.Loc.Reg, v.Ptr().Loc.Reg, v.Offset())
-	case ssa.OpARM64ADD, ssa.OpARM64SUB, ssa.OpARM64MUL, ssa.OpARM64SDIV, ssa.OpARM64UDIV, ssa.OpARM64AND, ssa.OpARM64ORR, ssa.OpARM64EOR:
+	case ssa.OpARM64ADD, ssa.OpARM64SUB, ssa.OpARM64MUL, ssa.OpARM64SDIV, ssa.OpARM64UDIV,
+		ssa.OpARM64AND, ssa.OpARM64ORR, ssa.OpARM64EOR, ssa.OpARM64LSL, ssa.OpARM64ASR, ssa.OpARM64LSR:
 		e.emit(ARM64Inst{Op: arm64BinaryOps[v.Op], Size: arm64RegSize(size), Args: [3]ARM64Operand{arm64Reg(v.Loc.Reg), arm64Reg(v.Args[0].Loc.Reg), arm64Reg(v.Args[1].Loc.Reg)}})
 	case ssa.OpARM64NEG, ssa.OpARM64MVN:
 		e.emit(ARM64Inst{Op: arm64UnaryOps[v.Op], Size: arm64RegSize(size), Args: [3]ARM64Operand{arm64Reg(v.Loc.Reg), arm64Reg(v.Args[0].Loc.Reg)}})
@@ -488,9 +504,8 @@ func (arm64) value(e *emitter[ARM64Inst], v *ssa.Value) error {
 		e.emit(ARM64Inst{Op: ARM64CMP, Size: arm64RegSize(v.Args[0].Type.Size()), Args: [3]ARM64Operand{arm64Reg(v.Args[0].Loc.Reg), arm64Reg(v.Args[1].Loc.Reg)}})
 	case ssa.OpARM64CSET:
 		e.emit(ARM64Inst{Op: ARM64CSET, Size: arm64RegSize(size), Args: [3]ARM64Operand{arm64Reg(v.Loc.Reg), arm64Cond(arm64Conds[v.Cond()])}})
-	case ssa.OpARM64EORconst:
-		// xors its operand with the constant lowering left in v
-		e.emit(ARM64Inst{Op: ARM64EOR, Size: arm64RegSize(size), Args: [3]ARM64Operand{arm64Reg(v.Loc.Reg), arm64Reg(v.Args[0].Loc.Reg), arm64Imm(v.Const())}})
+	case ssa.OpARM64ANDconst, ssa.OpARM64EORconst:
+		e.emit(ARM64Inst{Op: arm64ConstOps[v.Op], Size: arm64RegSize(size), Args: [3]ARM64Operand{arm64Reg(v.Loc.Reg), arm64Reg(v.Args[0].Loc.Reg), arm64Imm(v.Const())}})
 	case ssa.OpARM64ADRP:
 		arm64SymAddr(e, v.Loc.Reg, e.funcLabel(v.Func()))
 	case ssa.OpARM64BL:

@@ -29,6 +29,9 @@ const (
 	X64AND
 	X64OR
 	X64XOR
+	X64SHL
+	X64SAR // shifts right, filling with the sign bit
+	X64SHR // shifts right, filling with zeros
 	X64CMP
 	X64TEST
 	X64SETE
@@ -74,6 +77,9 @@ var x64Mnemonics = map[X64Op]string{
 	X64AND:     "and",
 	X64OR:      "or",
 	X64XOR:     "xor",
+	X64SHL:     "shl",
+	X64SAR:     "sar",
+	X64SHR:     "shr",
 	X64CMP:     "cmp",
 	X64TEST:    "test",
 	X64SETE:    "sete",
@@ -108,7 +114,8 @@ var x64Mnemonics = map[X64Op]string{
 // x64Suffixed holds the operations whose AT&T mnemonic names their operand size
 var x64Suffixed = map[X64Op]bool{
 	X64MOV: true, X64LEA: true, X64ADD: true, X64SUB: true, X64IMUL: true, X64IDIV: true, X64DIV: true,
-	X64NEG: true, X64NOT: true, X64AND: true, X64OR: true, X64XOR: true, X64CMP: true, X64TEST: true, X64PUSH: true, X64POP: true, X64XCHG: true,
+	X64NEG: true, X64NOT: true, X64AND: true, X64OR: true, X64XOR: true, X64SHL: true, X64SAR: true, X64SHR: true,
+	X64CMP: true, X64TEST: true, X64PUSH: true, X64POP: true, X64XCHG: true,
 }
 
 // X64Inst is one x86-64 instruction, whose register operands are Size bytes wide unless they give a width of their own.
@@ -389,6 +396,18 @@ var x64BinaryOps = map[ssa.Op]X64Op{
 	ssa.OpX64XOR:  X64XOR,
 }
 
+var x64ShiftOps = map[ssa.Op]X64Op{
+	ssa.OpX64SHL: X64SHL,
+	ssa.OpX64SAR: X64SAR,
+	ssa.OpX64SHR: X64SHR,
+}
+
+// x64ConstOps are the ops whose right operand is the constant lowering left in the value
+var x64ConstOps = map[ssa.Op]X64Op{
+	ssa.OpX64ANDconst: X64AND,
+	ssa.OpX64XORconst: X64XOR,
+}
+
 var x64UnaryOps = map[ssa.Op]X64Op{
 	ssa.OpX64NEG: X64NEG,
 	ssa.OpX64NOT: X64NOT,
@@ -420,6 +439,14 @@ func (x64) value(e *emitter[X64Inst], v *ssa.Value) error {
 		e.emit(
 			X64Inst{Op: X64MOV, Size: size, Src: toOperand(v.Args[0]), Dst: toOperand(v)},
 			X64Inst{Op: x64BinaryOps[v.Op], Size: size, Src: toOperand(v.Args[1]), Dst: toOperand(v)},
+		)
+	case ssa.OpX64SHL, ssa.OpX64SAR, ssa.OpX64SHR:
+		// the count is always read from cl
+		count := toOperand(v.Args[1])
+		count.Size = 1
+		e.emit(
+			X64Inst{Op: X64MOV, Size: size, Src: toOperand(v.Args[0]), Dst: toOperand(v)},
+			X64Inst{Op: x64ShiftOps[v.Op], Size: size, Src: count, Dst: toOperand(v)},
 		)
 	case ssa.OpX64IDIV:
 		// steal width from the things being divided, which can be wider than the quotient
@@ -458,11 +485,10 @@ func (x64) value(e *emitter[X64Inst], v *ssa.Value) error {
 			X64Inst{Op: X64MOV, Size: size, Src: toOperand(v.Args[0]), Dst: toOperand(v)},
 			X64Inst{Op: x64UnaryOps[v.Op], Size: size, Dst: toOperand(v)},
 		)
-	case ssa.OpX64XORconst:
-		// xors its operand with the constant lowering left in v
+	case ssa.OpX64ANDconst, ssa.OpX64XORconst:
 		e.emit(
 			X64Inst{Op: X64MOV, Size: size, Src: toOperand(v.Args[0]), Dst: toOperand(v)},
-			X64Inst{Op: X64XOR, Size: size, Src: x64Imm(v.Const()), Dst: toOperand(v)},
+			X64Inst{Op: x64ConstOps[v.Op], Size: size, Src: x64Imm(v.Const()), Dst: toOperand(v)},
 		)
 	case ssa.OpCopy:
 		e.emit(X64Inst{Op: X64MOV, Size: size, Src: toOperand(v.Args[0]), Dst: toOperand(v)})

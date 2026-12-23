@@ -37,6 +37,16 @@ func lowerValueX64(v *Value) {
 		v.Op = OpX64OR
 	case OpBitXor:
 		v.Op = OpX64XOR
+	case OpShl:
+		maskNarrowCount(v, OpX64ANDconst)
+		v.Op = OpX64SHL
+	case OpShr:
+		// there are byte and word shifts, so a narrow value doesn't need extending
+		maskNarrowCount(v, OpX64ANDconst)
+		v.Op = OpX64SAR
+		if v.Type.IsUnsigned() {
+			v.Op = OpX64SHR
+		}
 	case OpNegate:
 		v.Op = OpX64NEG
 	case OpBitNot:

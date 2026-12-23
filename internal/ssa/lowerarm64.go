@@ -30,6 +30,17 @@ func lowerValueARM64(v *Value) {
 		v.Op = OpARM64ORR
 	case OpBitXor:
 		v.Op = OpARM64EOR
+	case OpShl:
+		maskNarrowCount(v, OpARM64ANDconst)
+		v.Op = OpARM64LSL
+	case OpShr:
+		// nothing narrower than a word has a register, so the bits shifted in have to come from filling the word
+		arm64ExtendNarrowArg(v, 0)
+		maskNarrowCount(v, OpARM64ANDconst)
+		v.Op = OpARM64ASR
+		if v.Type.IsUnsigned() {
+			v.Op = OpARM64LSR
+		}
 	case OpNegate:
 		v.Op = OpARM64NEG
 	case OpBitNot:
@@ -71,20 +82,26 @@ func lowerValueARM64(v *Value) {
 
 // arm64ExtendNarrowArgs widens each of v's byte and halfword integer operands to a word by its signedness
 func arm64ExtendNarrowArgs(v *Value) {
-	for i, arg := range v.Args {
-		if !arg.Type.IsConcreteNumeric() || arg.Type.Size() >= 4 {
-			continue
-		}
-
-		t := types.Int32()
-		if arg.Type.IsUnsigned() {
-			t = types.Uint32()
-		}
-
-		ext := v.Block.Func.insertValueBefore(v, arm64Extension(arg.Type), t, v.Block)
-		ext.setArgs(arg)
-		v.setArg(i, ext)
+	for i := range v.Args {
+		arm64ExtendNarrowArg(v, i)
 	}
+}
+
+// arm64ExtendNarrowArg widens v's ith operand to a word by its signedness, if it's a byte or halfword integer
+func arm64ExtendNarrowArg(v *Value, i int) {
+	arg := v.Args[i]
+	if !arg.Type.IsConcreteNumeric() || arg.Type.Size() >= 4 {
+		return
+	}
+
+	t := types.Int32()
+	if arg.Type.IsUnsigned() {
+		t = types.Uint32()
+	}
+
+	ext := v.Block.Func.insertValueBefore(v, arm64Extension(arg.Type), t, v.Block)
+	ext.setArgs(arg)
+	v.setArg(i, ext)
 }
 
 // arm64Extension is the op that widens a value of integer type t

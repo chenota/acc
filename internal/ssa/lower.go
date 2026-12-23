@@ -53,6 +53,20 @@ func lowerComparison(v *Value, cmp, set Op) {
 	v.setCond(cond)
 }
 
+// maskNarrowCount wraps the count of a shift of anything narrower than 32 bits, since the hardware wraps every count to
+// 32 or 64 bits
+func maskNarrowCount(v *Value, and Op) {
+	if v.Type.Size() >= 4 {
+		return
+	}
+
+	count := v.Args[1]
+	mask := v.Block.Func.insertValueBefore(v, and, count.Type, v.Block)
+	mask.setArgs(count)
+	mask.setConst(shiftMask(v.Type))
+	v.setArg(1, mask)
+}
+
 func lowerBranch(b *Block) {
 	set := b.Control[0]
 	if set.auxKind() != auxCond || set.Block != b {

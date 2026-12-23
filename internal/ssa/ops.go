@@ -26,6 +26,8 @@ const (
 	OpBitAnd
 	OpBitOr
 	OpBitXor
+	OpShl // the count wraps to the width of what's shifted
+	OpShr // same count as OpShl, and fills with the sign bit when v is signed
 	OpEqual
 	OpNotEqual
 	OpLess
@@ -60,6 +62,10 @@ const (
 	OpX64AND
 	OpX64OR
 	OpX64XOR
+	OpX64ANDconst
+	OpX64SHL
+	OpX64SAR // arithmetic right shift
+	OpX64SHR // logical right shift
 	OpX64NEG
 	OpX64NOT     // flips every bit
 	OpX64MOVSX   // sign-extends its operand to v's width
@@ -89,6 +95,10 @@ const (
 	OpARM64AND
 	OpARM64ORR
 	OpARM64EOR
+	OpARM64ANDconst
+	OpARM64LSL
+	OpARM64ASR // arithmetic right shift
+	OpARM64LSR // logical right shift
 	OpARM64NEG
 	OpARM64MVN  // flips every bit
 	OpARM64SXTB // sign-extends a byte to v's width
@@ -174,13 +184,20 @@ type opInfo struct {
 
 var (
 	rax = target.NewMask(target.RegA)
+	rcx = target.NewMask(target.RegC)
 	rdx = target.NewMask(target.RegD)
 
 	// x64 divides take the dividend in rdx:rax and leave the quotient in rax and the remainder in rdx
-	divideRegs = regInfo{
+	x64DivideRegs = regInfo{
 		inputs:   []target.Mask{rax, anyReg.Without(rax.Union(rdx))},
 		output:   rax,
 		clobbers: rdx,
+	}
+
+	// x64 shifts by a register only take their count in cl
+	x64ShiftRegs = regInfo{
+		inputs:     []target.Mask{anyReg, rcx},
+		twoAddress: true,
 	}
 )
 
@@ -200,6 +217,8 @@ var opcodeTable = [...]opInfo{
 	OpBitAnd:       {name: "BitAnd", args: 2, associative: true},
 	OpBitOr:        {name: "BitOr", args: 2, associative: true},
 	OpBitXor:       {name: "BitXor", args: 2, associative: true},
+	OpShl:          {name: "Shl", args: 2},
+	OpShr:          {name: "Shr", args: 2},
 	OpEqual:        {name: "Equal", args: 2, cond: CondEQ},
 	OpNotEqual:     {name: "NotEqual", args: 2, cond: CondNE},
 	OpLess:         {name: "Less", args: 2, cond: CondLT},
@@ -233,11 +252,15 @@ var opcodeTable = [...]opInfo{
 		idiv divides rdx:rax by the divisor (arbitrary register), and leaves the quotient in rax and the remainder in rdx.
 		In codegen, this makes it important to sign-extend rax into rdx before dividing.
 	*/
-	OpX64IDIV:        {name: "X64IDIV", args: 2, reg: divideRegs, clobberFlags: true},
-	OpX64DIV:         {name: "X64DIV", args: 2, reg: divideRegs, clobberFlags: true},
+	OpX64IDIV:        {name: "X64IDIV", args: 2, reg: x64DivideRegs, clobberFlags: true},
+	OpX64DIV:         {name: "X64DIV", args: 2, reg: x64DivideRegs, clobberFlags: true},
 	OpX64AND:         {name: "X64AND", args: 2, reg: regInfo{twoAddress: true}, clobberFlags: true},
 	OpX64OR:          {name: "X64OR", args: 2, reg: regInfo{twoAddress: true}, clobberFlags: true},
 	OpX64XOR:         {name: "X64XOR", args: 2, reg: regInfo{twoAddress: true}, clobberFlags: true},
+	OpX64ANDconst:    {name: "X64ANDconst", args: 1, aux: auxConst, reg: regInfo{twoAddress: true}, clobberFlags: true},
+	OpX64SHL:         {name: "X64SHL", args: 2, reg: x64ShiftRegs, clobberFlags: true},
+	OpX64SAR:         {name: "X64SAR", args: 2, reg: x64ShiftRegs, clobberFlags: true},
+	OpX64SHR:         {name: "X64SHR", args: 2, reg: x64ShiftRegs, clobberFlags: true},
 	OpX64NEG:         {name: "X64NEG", args: 1, reg: regInfo{twoAddress: true}, clobberFlags: true},
 	OpX64NOT:         {name: "X64NOT", args: 1, reg: regInfo{twoAddress: true}},
 	OpX64MOVSX:       {name: "X64MOVSX", args: 1},
@@ -265,6 +288,10 @@ var opcodeTable = [...]opInfo{
 	OpARM64AND:      {name: "ARM64AND", args: 2},
 	OpARM64ORR:      {name: "ARM64ORR", args: 2},
 	OpARM64EOR:      {name: "ARM64EOR", args: 2},
+	OpARM64ANDconst: {name: "ARM64ANDconst", args: 1, aux: auxConst},
+	OpARM64LSL:      {name: "ARM64LSL", args: 2},
+	OpARM64ASR:      {name: "ARM64ASR", args: 2},
+	OpARM64LSR:      {name: "ARM64LSR", args: 2},
 	OpARM64NEG:      {name: "ARM64NEG", args: 1},
 	OpARM64MVN:      {name: "ARM64MVN", args: 1},
 	OpARM64SXTB:     {name: "ARM64SXTB", args: 1},

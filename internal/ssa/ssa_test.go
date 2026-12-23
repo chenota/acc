@@ -343,6 +343,48 @@ func TestGenSsa_IntWidthFoldsToLiteral(t *testing.T) {
 			typ:  types.Uint64(),
 			want: int64(-1),
 		},
+		{
+			name: "left shift drops bits past its width",
+			src:  `fun f () -> uint8 { let x uint8 = 129; return x << 1; }`,
+			typ:  types.Uint8(),
+			want: int64(2),
+		},
+		{
+			name: "left shift into the sign bit",
+			src:  `fun f () -> int8 { let x int8 = 1; return x << 7; }`,
+			typ:  types.Int8(),
+			want: int64(-128),
+		},
+		{
+			name: "signed right shift keeps the sign",
+			src:  `fun f () -> int { let x = -16; return x >> 2; }`,
+			typ:  types.Int(),
+			want: int64(-4),
+		},
+		{
+			name: "unsigned right shift fills with zeros",
+			src:  `fun f () -> uint64 { let x uint64 = 18446744073709551615; return x >> 1; }`,
+			typ:  types.Uint64(),
+			want: int64(math.MaxInt64),
+		},
+		{
+			name: "narrow shift count wraps",
+			src:  `fun f () -> uint8 { let x uint8 = 1; let n uint = 9; return x << n; }`,
+			typ:  types.Uint8(),
+			want: int64(2),
+		},
+		{
+			name: "word shift count wraps",
+			src:  `fun f () -> int32 { let x int32 = 1; let n uint = 33; return x << n; }`,
+			typ:  types.Int32(),
+			want: int64(2),
+		},
+		{
+			name: "count with its top bit set wraps",
+			src:  `fun f () -> int { let x = 1; let n uint64 = 18446744073709551615; return x << n; }`,
+			typ:  types.Int(),
+			want: int64(math.MinInt64),
+		},
 	}
 
 	for _, tt := range tests {
@@ -568,6 +610,9 @@ func TestLower_ArithmeticBecomesMachineOp(t *testing.T) {
 		{"x64 bitwise or", target.X64SysV, `fun f (a int, b int) -> int { return a | b; }`, OpX64OR},
 		{"x64 bitwise xor", target.X64SysV, `fun f (a int, b int) -> int { return a ^ b; }`, OpX64XOR},
 		{"x64 bitwise not", target.X64SysV, `fun f (a int) -> int { return ~a; }`, OpX64NOT},
+		{"x64 shift left", target.X64SysV, `fun f (a int, b uint) -> int { return a << b; }`, OpX64SHL},
+		{"x64 shift right", target.X64SysV, `fun f (a int, b uint) -> int { return a >> b; }`, OpX64SAR},
+		{"x64 unsigned shift right", target.X64SysV, `fun f (a uint, b uint) -> uint { return a >> b; }`, OpX64SHR},
 		{"arm64 add", target.ARM64AAPCS, `fun f (a int, b int) -> int { return a + b; }`, OpARM64ADD},
 		{"arm64 subtract", target.ARM64AAPCS, `fun f (a int, b int) -> int { return a - b; }`, OpARM64SUB},
 		{"arm64 multiply", target.ARM64AAPCS, `fun f (a int, b int) -> int { return a * b; }`, OpARM64MUL},
@@ -579,6 +624,9 @@ func TestLower_ArithmeticBecomesMachineOp(t *testing.T) {
 		{"arm64 bitwise or", target.ARM64AAPCS, `fun f (a int, b int) -> int { return a | b; }`, OpARM64ORR},
 		{"arm64 bitwise xor", target.ARM64AAPCS, `fun f (a int, b int) -> int { return a ^ b; }`, OpARM64EOR},
 		{"arm64 bitwise not", target.ARM64AAPCS, `fun f (a int) -> int { return ~a; }`, OpARM64MVN},
+		{"arm64 shift left", target.ARM64AAPCS, `fun f (a int, b uint) -> int { return a << b; }`, OpARM64LSL},
+		{"arm64 shift right", target.ARM64AAPCS, `fun f (a int, b uint) -> int { return a >> b; }`, OpARM64ASR},
+		{"arm64 unsigned shift right", target.ARM64AAPCS, `fun f (a uint, b uint) -> uint { return a >> b; }`, OpARM64LSR},
 	}
 
 	for _, tt := range tests {
@@ -587,6 +635,59 @@ func TestLower_ArithmeticBecomesMachineOp(t *testing.T) {
 
 			// a pinned result reaches the return through the copy that frees its register, past any divide check
 			assert.Equal(t, tt.want, throughCopies(requireReturned(t, requireReturnBlock(t, f))).Op)
+		})
+	}
+}
+
+// TestLower_NarrowShiftMasksItsCount covers a byte or halfword shift wrapping its count to its own width, which is
+// narrower than what the hardware wraps to
+func TestLower_NarrowShiftMasksItsCount(t *testing.T) {
+	tests := []struct {
+		name   string
+		target *target.Target
+		src    string
+		want   Op
+		mask   int64
+	}{
+		{"x64 byte left", target.X64SysV, `fun f (a uint8, n uint) -> uint8 { a << n }`, OpX64ANDconst, 7},
+		{"x64 halfword right", target.X64SysV, `fun f (a int16, n uint) -> int16 { a >> n }`, OpX64ANDconst, 15},
+		{"arm64 byte left", target.ARM64AAPCS, `fun f (a uint8, n uint) -> uint8 { a << n }`, OpARM64ANDconst, 7},
+		{"arm64 halfword right", target.ARM64AAPCS, `fun f (a int16, n uint) -> int16 { a >> n }`, OpARM64ANDconst, 15},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := requireFunc(t, requireBuildSSAFor(t, tt.target, tt.src), "f")
+
+			shift := throughCopies(requireReturned(t, f.Entry))
+			require.Len(t, shift.Args, 2)
+			count := throughCopies(shift.Args[1])
+			require.Equal(t, tt.want, count.Op)
+			assert.Equal(t, tt.mask, count.Const())
+			assert.Equal(t, 1, throughCopies(count.Args[0]).Index(), "the count is the second parameter")
+		})
+	}
+}
+
+// TestLower_WideShiftLeavesItsCount covers a word or doubleword shift leaving its count for the hardware to wrap
+func TestLower_WideShiftLeavesItsCount(t *testing.T) {
+	tests := []struct {
+		name   string
+		target *target.Target
+		src    string
+		mask   Op
+	}{
+		{"x64 word", target.X64SysV, `fun f (a int32, n uint) -> int32 { a << n }`, OpX64ANDconst},
+		{"x64 doubleword", target.X64SysV, `fun f (a int, n uint) -> int { a >> n }`, OpX64ANDconst},
+		{"arm64 word", target.ARM64AAPCS, `fun f (a int32, n uint) -> int32 { a << n }`, OpARM64ANDconst},
+		{"arm64 doubleword", target.ARM64AAPCS, `fun f (a int, n uint) -> int { a >> n }`, OpARM64ANDconst},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := requireFunc(t, requireBuildSSAFor(t, tt.target, tt.src), "f")
+
+			assert.Empty(t, findValues(f.Entry.Values, tt.mask))
 		})
 	}
 }

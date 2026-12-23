@@ -395,6 +395,27 @@ func TestCodegen_Bitwise_RunsAtOperandWidth(t *testing.T) {
 	}
 }
 
+func TestCodegen_Shift_CountInCL(t *testing.T) {
+	tests := []struct {
+		name string
+		src  string
+		op   string
+	}{
+		{name: "left", src: `fun f (a int, n uint) -> int { a << n }`, op: "shlq"},
+		{name: "signed right", src: `fun f (a int32, n uint) -> int32 { a >> n }`, op: "sarl"},
+		{name: "unsigned right", src: `fun f (a uint8, n uint8) -> uint8 { a >> n }`, op: "shrb"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			asm := requireGeneratesAssembly(t, tt.src+` fun main () -> int { return 0; }`)
+
+			// the count is a byte register whatever its own width, while the value shifts at its own
+			assert.Regexp(t, `^`+tt.op+` %cl, %\w+$`, requireOnly(t, asm, tt.op))
+		})
+	}
+}
+
 func TestCodegen_NarrowDivide_ExtendsIntoALongDivide(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -528,6 +549,9 @@ func TestCodegen_ARM64_Arithmetic_ThreeRegisterWord(t *testing.T) {
 		{name: "bitwise and", src: `fun f (a int, b int) -> int { return a & b; }`, want: "and x0, x0, x1"},
 		{name: "bitwise or", src: `fun f (a int, b int) -> int { return a | b; }`, want: "orr x0, x0, x1"},
 		{name: "bitwise xor", src: `fun f (a int, b int) -> int { return a ^ b; }`, want: "eor x0, x0, x1"},
+		{name: "shift left", src: `fun f (a int, b uint) -> int { return a << b; }`, want: "lsl x0, x0, x1"},
+		{name: "shift right", src: `fun f (a int, b uint) -> int { return a >> b; }`, want: "asr x0, x0, x1"},
+		{name: "unsigned shift right", src: `fun f (a uint, b uint) -> uint { return a >> b; }`, want: "lsr x0, x0, x1"},
 	}
 
 	for _, tt := range tests {
@@ -584,6 +608,26 @@ func TestCodegen_ARM64_NarrowDivide_ExtendsItsOperands(t *testing.T) {
 			div := requireOnly(t, asm, tt.div)
 			assert.Regexp(t, `^`+tt.div+` w\d+, w0, w\d+$`, div)
 			assertContainsSeq(t, asm, tt.extend+" w0, w0", div)
+		})
+	}
+}
+
+func TestCodegen_ARM64_NarrowShiftRight_ExtendsOnlyItsValue(t *testing.T) {
+	tests := []struct {
+		name string
+		src  string
+		want []string
+	}{
+		{name: "signed", src: `fun f (a int8, n uint8) -> int8 { a >> n }`, want: []string{"sxtb w0, w0", "and w1, w1, #7", "asr w0, w0, w1"}},
+		{name: "unsigned", src: `fun f (a uint16, n uint8) -> uint16 { a >> n }`, want: []string{"uxth w0, w0", "and w1, w1, #15", "lsr w0, w0, w1"}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			asm := requireGeneratesARM64(t, tt.src+` fun main () -> int { return 0; }`)
+
+			assertContainsSeq(t, asm, tt.want...)
+			assert.Empty(t, withMnemonic(asm, "uxtb"), "the count's upper bits are masked off anyway")
 		})
 	}
 }

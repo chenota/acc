@@ -134,7 +134,7 @@ func (b *builder) genStatement(stmt *ir.Node) error {
 		return b.genRecGroup(stmt)
 	case ir.OpAssignment:
 		return b.genAssign(stmt)
-	case ir.OpPlusEq, ir.OpMinusEq, ir.OpTimesEq, ir.OpDivEq, ir.OpBitAndEq, ir.OpBitOrEq, ir.OpBitXorEq:
+	case ir.OpPlusEq, ir.OpMinusEq, ir.OpTimesEq, ir.OpDivEq, ir.OpBitAndEq, ir.OpBitOrEq, ir.OpBitXorEq, ir.OpShlEq, ir.OpShrEq:
 		return b.genAssignOp(stmt)
 	case ir.OpCall:
 		// ignore the call's return value
@@ -293,7 +293,7 @@ func (b *builder) genExpr(expr *ir.Node) (*Value, error) {
 		return b.genInt(expr)
 	case ir.OpBool:
 		return b.genBool(expr)
-	case ir.OpPlus, ir.OpMinus, ir.OpTimes, ir.OpDiv, ir.OpBitAnd, ir.OpBitOr, ir.OpBitXor, ir.OpEqual, ir.OpNotEqual, ir.OpLess, ir.OpLessEqual, ir.OpGreater, ir.OpGreaterEqual:
+	case ir.OpPlus, ir.OpMinus, ir.OpTimes, ir.OpDiv, ir.OpBitAnd, ir.OpBitOr, ir.OpBitXor, ir.OpShl, ir.OpShr, ir.OpEqual, ir.OpNotEqual, ir.OpLess, ir.OpLessEqual, ir.OpGreater, ir.OpGreaterEqual:
 		return b.genBop(expr)
 	case ir.OpIdent:
 		return b.genIdent(expr)
@@ -1105,6 +1105,10 @@ func bopFrom(n *ir.Node) Op {
 		return OpBitOr
 	case ir.OpBitXor, ir.OpBitXorEq:
 		return OpBitXor
+	case ir.OpShl, ir.OpShlEq:
+		return OpShl
+	case ir.OpShr, ir.OpShrEq:
+		return OpShr
 	case ir.OpEqual:
 		return OpEqual
 	case ir.OpNotEqual:
