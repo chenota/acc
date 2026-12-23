@@ -1,0 +1,15 @@
+fun pick (a int, b int) -> int {
+    let less = a < b;
+    let mixed = (a & b) | ~(a ^ b);
+    if less { mixed } else { -mixed }
+}
+
+fun main () -> int {
+    if pick(5, 6) != -4 {
+        1
+    } elif pick(6, 5) != 4 {
+        2
+    } else {
+        9
+    }
+}

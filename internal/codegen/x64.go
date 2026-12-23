@@ -25,6 +25,9 @@ const (
 	X64DIV
 	X64SignExtendA // sign-extends the A register into D ahead of a divide
 	X64NEG
+	X64NOT
+	X64AND
+	X64OR
 	X64XOR
 	X64CMP
 	X64TEST
@@ -67,6 +70,9 @@ var x64Mnemonics = map[X64Op]string{
 	X64IDIV:    "idiv",
 	X64DIV:     "div",
 	X64NEG:     "neg",
+	X64NOT:     "not",
+	X64AND:     "and",
+	X64OR:      "or",
 	X64XOR:     "xor",
 	X64CMP:     "cmp",
 	X64TEST:    "test",
@@ -102,7 +108,7 @@ var x64Mnemonics = map[X64Op]string{
 // x64Suffixed holds the operations whose AT&T mnemonic names their operand size
 var x64Suffixed = map[X64Op]bool{
 	X64MOV: true, X64LEA: true, X64ADD: true, X64SUB: true, X64IMUL: true, X64IDIV: true, X64DIV: true,
-	X64NEG: true, X64XOR: true, X64CMP: true, X64TEST: true, X64PUSH: true, X64POP: true, X64XCHG: true,
+	X64NEG: true, X64NOT: true, X64AND: true, X64OR: true, X64XOR: true, X64CMP: true, X64TEST: true, X64PUSH: true, X64POP: true, X64XCHG: true,
 }
 
 // X64Inst is one x86-64 instruction, whose register operands are Size bytes wide unless they give a width of their own.
@@ -378,6 +384,14 @@ var x64BinaryOps = map[ssa.Op]X64Op{
 	ssa.OpX64ADD:  X64ADD,
 	ssa.OpX64SUB:  X64SUB,
 	ssa.OpX64IMUL: X64IMUL,
+	ssa.OpX64AND:  X64AND,
+	ssa.OpX64OR:   X64OR,
+	ssa.OpX64XOR:  X64XOR,
+}
+
+var x64UnaryOps = map[ssa.Op]X64Op{
+	ssa.OpX64NEG: X64NEG,
+	ssa.OpX64NOT: X64NOT,
 }
 
 func (x64) value(e *emitter[X64Inst], v *ssa.Value) error {
@@ -398,7 +412,7 @@ func (x64) value(e *emitter[X64Inst], v *ssa.Value) error {
 		e.emit(X64Inst{Op: X64MOV, Size: size, Src: toOperand(v.Stored()), Dst: indirect(v.Ptr(), v.Offset())})
 	case ssa.OpX64MOVload:
 		e.emit(X64Inst{Op: X64MOV, Size: size, Src: indirect(v.Ptr(), v.Offset()), Dst: toOperand(v)})
-	case ssa.OpX64ADD, ssa.OpX64SUB, ssa.OpX64IMUL:
+	case ssa.OpX64ADD, ssa.OpX64SUB, ssa.OpX64IMUL, ssa.OpX64AND, ssa.OpX64OR, ssa.OpX64XOR:
 		if v.Op == ssa.OpX64IMUL {
 			// imul has no two-operand byte form, and a wider product has the same low bytes
 			size = max(size, 4)
@@ -439,10 +453,10 @@ func (x64) value(e *emitter[X64Inst], v *ssa.Value) error {
 	case ssa.OpX64TEST:
 		// steal width from the thing being tested
 		e.emit(X64Inst{Op: X64TEST, Size: v.Args[0].Type.Size(), Src: toOperand(v.Args[0]), Dst: toOperand(v.Args[0])})
-	case ssa.OpX64NEG:
+	case ssa.OpX64NEG, ssa.OpX64NOT:
 		e.emit(
 			X64Inst{Op: X64MOV, Size: size, Src: toOperand(v.Args[0]), Dst: toOperand(v)},
-			X64Inst{Op: X64NEG, Size: size, Dst: toOperand(v)},
+			X64Inst{Op: x64UnaryOps[v.Op], Size: size, Dst: toOperand(v)},
 		)
 	case ssa.OpX64XORconst:
 		// xors its operand with the constant lowering left in v

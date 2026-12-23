@@ -134,7 +134,7 @@ func (b *builder) genStatement(stmt *ir.Node) error {
 		return b.genRecGroup(stmt)
 	case ir.OpAssignment:
 		return b.genAssign(stmt)
-	case ir.OpPlusEq, ir.OpMinusEq, ir.OpTimesEq, ir.OpDivEq:
+	case ir.OpPlusEq, ir.OpMinusEq, ir.OpTimesEq, ir.OpDivEq, ir.OpBitAndEq, ir.OpBitOrEq, ir.OpBitXorEq:
 		return b.genAssignOp(stmt)
 	case ir.OpCall:
 		// ignore the call's return value
@@ -293,12 +293,14 @@ func (b *builder) genExpr(expr *ir.Node) (*Value, error) {
 		return b.genInt(expr)
 	case ir.OpBool:
 		return b.genBool(expr)
-	case ir.OpPlus, ir.OpMinus, ir.OpTimes, ir.OpDiv, ir.OpEqual, ir.OpNotEqual, ir.OpLess, ir.OpLessEqual, ir.OpGreater, ir.OpGreaterEqual:
+	case ir.OpPlus, ir.OpMinus, ir.OpTimes, ir.OpDiv, ir.OpBitAnd, ir.OpBitOr, ir.OpBitXor, ir.OpEqual, ir.OpNotEqual, ir.OpLess, ir.OpLessEqual, ir.OpGreater, ir.OpGreaterEqual:
 		return b.genBop(expr)
 	case ir.OpIdent:
 		return b.genIdent(expr)
 	case ir.OpNegate:
 		return b.genNegate(expr)
+	case ir.OpBitNot:
+		return b.genBitNot(expr)
 	case ir.OpCast:
 		return b.genCast(expr)
 	case ir.OpCall:
@@ -983,6 +985,22 @@ func (b *builder) genNegate(expr *ir.Node) (*Value, error) {
 	return negateOp, nil
 }
 
+func (b *builder) genBitNot(expr *ir.Node) (*Value, error) {
+	if len(expr.List) != 1 {
+		return nil, diagnostic.NewError(expr.Pos, "bitwise not without one operand")
+	}
+
+	e, err := b.genExpr(expr.List[0])
+	if err != nil {
+		return nil, err
+	}
+
+	notOp := b.targetFunc.appendValue(OpBitNot, expr.Type, b.currentBlock)
+	notOp.setArgs(e)
+
+	return notOp, nil
+}
+
 func (b *builder) genCast(expr *ir.Node) (*Value, error) {
 	if len(expr.List) != 2 {
 		return nil, diagnostic.NewError(expr.Pos, "cast without a type and an operand")
@@ -1081,6 +1099,12 @@ func bopFrom(n *ir.Node) Op {
 		return OpMultiply
 	case ir.OpDiv, ir.OpDivEq:
 		return OpDivide
+	case ir.OpBitAnd, ir.OpBitAndEq:
+		return OpBitAnd
+	case ir.OpBitOr, ir.OpBitOrEq:
+		return OpBitOr
+	case ir.OpBitXor, ir.OpBitXorEq:
+		return OpBitXor
 	case ir.OpEqual:
 		return OpEqual
 	case ir.OpNotEqual:

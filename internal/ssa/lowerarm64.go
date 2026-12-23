@@ -24,8 +24,16 @@ func lowerValueARM64(v *Value) {
 		if v.Type.IsUnsigned() {
 			v.Op = OpARM64UDIV
 		}
+	case OpBitAnd:
+		v.Op = OpARM64AND
+	case OpBitOr:
+		v.Op = OpARM64ORR
+	case OpBitXor:
+		v.Op = OpARM64EOR
 	case OpNegate:
 		v.Op = OpARM64NEG
+	case OpBitNot:
+		v.Op = OpARM64MVN
 	case OpConvert:
 		// a narrowing conversion reads its operand as is, since upper bits are ignored
 		v.Op = OpCopy

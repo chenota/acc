@@ -31,8 +31,16 @@ func lowerValueX64(v *Value) {
 		if v.Type.IsUnsigned() {
 			v.Op = OpX64DIV
 		}
+	case OpBitAnd:
+		v.Op = OpX64AND
+	case OpBitOr:
+		v.Op = OpX64OR
+	case OpBitXor:
+		v.Op = OpX64XOR
 	case OpNegate:
 		v.Op = OpX64NEG
+	case OpBitNot:
+		v.Op = OpX64NOT
 	case OpConvert:
 		// a narrowing conversion reads its operand as is, since upper bits are ignored
 		v.Op = OpCopy

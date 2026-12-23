@@ -1,0 +1,13 @@
+fun update (p *int, mask int) {
+    *p &= mask;
+    *p |= 3;
+    *p ^= 1;
+}
+
+fun main () -> int {
+    let x = 0b11_1100;
+    update(&x, 0b01_1000);
+    let flip = fun () { x ^= 0b1_0011; };
+    flip();
+    x
+}

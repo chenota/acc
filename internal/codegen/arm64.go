@@ -24,12 +24,15 @@ const (
 	ARM64SDIV
 	ARM64UDIV
 	ARM64NEG
+	ARM64MVN  // flips every bit
 	ARM64SXTB // sign-extends a byte
 	ARM64SXTH // sign-extends a halfword
 	ARM64UXTB // zero-extends a byte
 	ARM64UXTH // zero-extends a halfword
 	ARM64SXTW // sign-extends a word
 	ARM64UXTW // zero-extends a word with a word move, which clears the upper half
+	ARM64AND
+	ARM64ORR
 	ARM64EOR
 	ARM64ADRP // the 4KB page an address lies in
 	ARM64CMP
@@ -59,12 +62,15 @@ var arm64Mnemonics = map[ARM64Op]string{
 	ARM64SDIV: "sdiv",
 	ARM64UDIV: "udiv",
 	ARM64NEG:  "neg",
+	ARM64MVN:  "mvn",
 	ARM64SXTB: "sxtb",
 	ARM64SXTH: "sxth",
 	ARM64UXTB: "uxtb",
 	ARM64UXTH: "uxth",
 	ARM64SXTW: "sxtw",
 	ARM64UXTW: "mov",
+	ARM64AND:  "and",
+	ARM64ORR:  "orr",
 	ARM64EOR:  "eor",
 	ARM64ADRP: "adrp",
 	ARM64CMP:  "cmp",
@@ -411,6 +417,14 @@ var arm64BinaryOps = map[ssa.Op]ARM64Op{
 	ssa.OpARM64MUL:  ARM64MUL,
 	ssa.OpARM64SDIV: ARM64SDIV,
 	ssa.OpARM64UDIV: ARM64UDIV,
+	ssa.OpARM64AND:  ARM64AND,
+	ssa.OpARM64ORR:  ARM64ORR,
+	ssa.OpARM64EOR:  ARM64EOR,
+}
+
+var arm64UnaryOps = map[ssa.Op]ARM64Op{
+	ssa.OpARM64NEG: ARM64NEG,
+	ssa.OpARM64MVN: ARM64MVN,
 }
 
 var arm64Extensions = map[ssa.Op]ARM64Op{
@@ -456,10 +470,10 @@ func (arm64) value(e *emitter[ARM64Inst], v *ssa.Value) error {
 		arm64AddConst(e, v.Loc.Reg, s.Loc.Reg, s.Loc.Offset+v.Offset())
 	case ssa.OpARM64ADDconst:
 		arm64AddConst(e, v.Loc.Reg, v.Ptr().Loc.Reg, v.Offset())
-	case ssa.OpARM64ADD, ssa.OpARM64SUB, ssa.OpARM64MUL, ssa.OpARM64SDIV, ssa.OpARM64UDIV:
+	case ssa.OpARM64ADD, ssa.OpARM64SUB, ssa.OpARM64MUL, ssa.OpARM64SDIV, ssa.OpARM64UDIV, ssa.OpARM64AND, ssa.OpARM64ORR, ssa.OpARM64EOR:
 		e.emit(ARM64Inst{Op: arm64BinaryOps[v.Op], Size: arm64RegSize(size), Args: [3]ARM64Operand{arm64Reg(v.Loc.Reg), arm64Reg(v.Args[0].Loc.Reg), arm64Reg(v.Args[1].Loc.Reg)}})
-	case ssa.OpARM64NEG:
-		e.emit(ARM64Inst{Op: ARM64NEG, Size: arm64RegSize(size), Args: [3]ARM64Operand{arm64Reg(v.Loc.Reg), arm64Reg(v.Args[0].Loc.Reg)}})
+	case ssa.OpARM64NEG, ssa.OpARM64MVN:
+		e.emit(ARM64Inst{Op: arm64UnaryOps[v.Op], Size: arm64RegSize(size), Args: [3]ARM64Operand{arm64Reg(v.Loc.Reg), arm64Reg(v.Args[0].Loc.Reg)}})
 	case ssa.OpARM64SXTB, ssa.OpARM64SXTH, ssa.OpARM64SXTW, ssa.OpARM64UXTB, ssa.OpARM64UXTH, ssa.OpARM64UXTW:
 		// the source register is named at its own width, which is never wider than a word
 		src := arm64Reg(v.Args[0].Loc.Reg)

@@ -1,0 +1,15 @@
+fun bit_and (x int) -> int { 12 & x & 10 }
+fun bit_or (x int) -> int { 12 | x | 3 }
+fun bit_xor (x int) -> int { 12 ^ x ^ 10 }
+
+fun main () -> int {
+    if bit_and(-1) != 8 {
+        1
+    } elif bit_or(16) != 31 {
+        2
+    } elif bit_xor(1) != 7 {
+        3
+    } else {
+        9
+    }
+}

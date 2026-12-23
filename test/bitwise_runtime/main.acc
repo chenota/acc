@@ -1,0 +1,22 @@
+fun bit_and (a int, b int) -> int { a & b }
+fun bit_or (a int, b int) -> int { a | b }
+fun bit_xor (a int, b int) -> int { a ^ b }
+fun bit_not (a int) -> int { ~a }
+
+fun main () -> int {
+    if bit_and(12, 10) != 8 {
+        1
+    } elif bit_or(12, 10) != 14 {
+        2
+    } elif bit_xor(12, 10) != 6 {
+        3
+    } elif bit_not(5) != -6 {
+        4
+    } elif bit_and(-1, 0x1234_5678_9abc) != 0x1234_5678_9abc {
+        5
+    } elif bit_xor(7, 7) != 0 {
+        6
+    } else {
+        9
+    }
+}

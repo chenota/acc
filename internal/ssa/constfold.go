@@ -15,9 +15,9 @@ func constFold(f *Func) error {
 
 		var folded *Value
 		switch v.Op {
-		case OpNegate, OpConvert, OpNot:
+		case OpNegate, OpConvert, OpNot, OpBitNot:
 			folded = evaluateUop(v)
-		case OpAdd, OpSubtract, OpMultiply, OpDivide, OpEqual, OpNotEqual, OpLess, OpLessEqual, OpGreater, OpGreaterEqual:
+		case OpAdd, OpSubtract, OpMultiply, OpDivide, OpBitAnd, OpBitOr, OpBitXor, OpEqual, OpNotEqual, OpLess, OpLessEqual, OpGreater, OpGreaterEqual:
 			folded = evaluateBop(v)
 		}
 
@@ -57,6 +57,8 @@ func evaluateUop(v *Value) *Value {
 		return literalFor(v, fitInt(v.Type, sub.Const()))
 	case OpNot:
 		return boolFor(v, !sub.ConstBool())
+	case OpBitNot:
+		return literalFor(v, fitInt(v.Type, ^sub.Const()))
 	}
 
 	return nil
@@ -118,7 +120,7 @@ func evaluateEquality(v *Value, equal bool) *Value {
 	return nil
 }
 
-// evaluateArith applies an arithmetic op to two constants of the integer type t, wrapping to t's width
+// evaluateArith applies an arithmetic or bitwise op to two constants of the integer type t, wrapping to t's width
 func evaluateArith(op Op, t *types.Type, left, right int64) (int64, bool) {
 	switch op {
 	case OpAdd:
@@ -136,6 +138,12 @@ func evaluateArith(op Op, t *types.Type, left, right int64) (int64, bool) {
 		default:
 			return fitInt(t, left/right), true
 		}
+	case OpBitAnd:
+		return fitInt(t, left&right), true
+	case OpBitOr:
+		return fitInt(t, left|right), true
+	case OpBitXor:
+		return fitInt(t, left^right), true
 	}
 
 	return 0, false

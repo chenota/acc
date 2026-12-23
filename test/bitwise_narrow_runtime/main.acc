@@ -1,0 +1,19 @@
+fun bit_not_unsigned (a uint8) -> uint8 { ~a }
+fun bit_not_signed (a int8) -> int8 { ~a }
+fun bit_xor (a uint16, b uint16) -> uint16 { a ^ b }
+
+fun main () -> int {
+    if bit_not_unsigned(5) != 250 {
+        1
+    } elif (int) bit_not_unsigned(0) != 255 {
+        2
+    } elif (int) bit_not_signed(127) != -128 {
+        3
+    } elif bit_not_unsigned(0) / 5 != 51 {
+        4
+    } elif (int) bit_xor(0xffff, 0x00ff) != 0xff00 {
+        5
+    } else {
+        9
+    }
+}

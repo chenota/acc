@@ -306,6 +306,43 @@ func TestGenSsa_IntWidthFoldsToLiteral(t *testing.T) {
 			typ:  types.Int8(),
 			want: int64(-5),
 		},
+		{
+			name: "bitwise and",
+			src:  `fun f () -> int { let x = 12; return x & 10; }`,
+			typ:  types.Int(),
+			want: int64(8),
+		},
+		{
+			name: "bitwise or",
+			src:  `fun f () -> int { let x = 12; return x | 10; }`,
+			typ:  types.Int(),
+			want: int64(14),
+		},
+		{
+			name: "bitwise xor",
+			src:  `fun f () -> int { let x = 12; return x ^ 10; }`,
+			typ:  types.Int(),
+			want: int64(6),
+		},
+		{
+			name: "signed bitwise not",
+			src:  `fun f () -> int8 { let x int8 = 5; return ~x; }`,
+			typ:  types.Int8(),
+			want: int64(-6),
+		},
+		{
+			name: "unsigned bitwise not stays in its width",
+			src:  `fun f () -> uint8 { let x uint8 = 5; return ~x; }`,
+			typ:  types.Uint8(),
+			want: int64(250),
+		},
+		{
+			// a uint64 keeps its bit pattern, which reads as -1 when every bit is set
+			name: "uint64 bitwise not",
+			src:  `fun f () -> uint64 { let x uint64 = 0; return ~x; }`,
+			typ:  types.Uint64(),
+			want: int64(-1),
+		},
 	}
 
 	for _, tt := range tests {
@@ -486,6 +523,32 @@ func TestGenSsa_Divide_StopsOnZeroDivisor(t *testing.T) {
 	}
 }
 
+// TestAssociativeFold_BitwiseConstantsCombine covers the constants scattered through a bitwise chain merging into one
+func TestAssociativeFold_BitwiseConstantsCombine(t *testing.T) {
+	tests := []struct {
+		name string
+		src  string
+		op   Op
+		want int64
+	}{
+		{"and", `fun f (a int) -> int { return 12 & a & 10; }`, OpBitAnd, 8},
+		{"or", `fun f (a int) -> int { return 12 | a | 10; }`, OpBitOr, 14},
+		{"xor", `fun f (a int) -> int { return 12 ^ a ^ 10; }`, OpBitXor, 6},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := requireFuncAfterStage(t, tt.src, "f", "associativeFold")
+
+			ops := findValues(f.Entry.Values, tt.op)
+			require.Len(t, ops, 1)
+			require.Len(t, ops[0].Args, 2)
+			assert.Equal(t, OpParam, ops[0].Args[0].Op)
+			assert.Equal(t, tt.want, ops[0].Args[1].Const())
+		})
+	}
+}
+
 // TestLower_ArithmeticBecomesMachineOp covers each generic arithmetic op reaching allocation as its target's own op
 func TestLower_ArithmeticBecomesMachineOp(t *testing.T) {
 	tests := []struct {
@@ -501,6 +564,10 @@ func TestLower_ArithmeticBecomesMachineOp(t *testing.T) {
 		{"x64 unsigned divide", target.X64SysV, `fun f (a uint64, b uint64) -> uint64 { return a / b; }`, OpX64DIV},
 		{"x64 negate", target.X64SysV, `fun f (a int) -> int { return -a; }`, OpX64NEG},
 		{"x64 not", target.X64SysV, `fun f (a bool) -> bool { return !a; }`, OpX64XORconst},
+		{"x64 bitwise and", target.X64SysV, `fun f (a int, b int) -> int { return a & b; }`, OpX64AND},
+		{"x64 bitwise or", target.X64SysV, `fun f (a int, b int) -> int { return a | b; }`, OpX64OR},
+		{"x64 bitwise xor", target.X64SysV, `fun f (a int, b int) -> int { return a ^ b; }`, OpX64XOR},
+		{"x64 bitwise not", target.X64SysV, `fun f (a int) -> int { return ~a; }`, OpX64NOT},
 		{"arm64 add", target.ARM64AAPCS, `fun f (a int, b int) -> int { return a + b; }`, OpARM64ADD},
 		{"arm64 subtract", target.ARM64AAPCS, `fun f (a int, b int) -> int { return a - b; }`, OpARM64SUB},
 		{"arm64 multiply", target.ARM64AAPCS, `fun f (a int, b int) -> int { return a * b; }`, OpARM64MUL},
@@ -508,6 +575,10 @@ func TestLower_ArithmeticBecomesMachineOp(t *testing.T) {
 		{"arm64 unsigned divide", target.ARM64AAPCS, `fun f (a uint64, b uint64) -> uint64 { return a / b; }`, OpARM64UDIV},
 		{"arm64 negate", target.ARM64AAPCS, `fun f (a int) -> int { return -a; }`, OpARM64NEG},
 		{"arm64 not", target.ARM64AAPCS, `fun f (a bool) -> bool { return !a; }`, OpARM64EORconst},
+		{"arm64 bitwise and", target.ARM64AAPCS, `fun f (a int, b int) -> int { return a & b; }`, OpARM64AND},
+		{"arm64 bitwise or", target.ARM64AAPCS, `fun f (a int, b int) -> int { return a | b; }`, OpARM64ORR},
+		{"arm64 bitwise xor", target.ARM64AAPCS, `fun f (a int, b int) -> int { return a ^ b; }`, OpARM64EOR},
+		{"arm64 bitwise not", target.ARM64AAPCS, `fun f (a int) -> int { return ~a; }`, OpARM64MVN},
 	}
 
 	for _, tt := range tests {

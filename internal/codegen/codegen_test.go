@@ -371,6 +371,30 @@ func TestCodegen_NarrowMultiply_MultipliesLongs(t *testing.T) {
 	assert.Empty(t, withMnemonic(asm, "imulb"))
 }
 
+func TestCodegen_Bitwise_RunsAtOperandWidth(t *testing.T) {
+	tests := []struct {
+		name string
+		src  string
+		op   string
+		want string
+	}{
+		{name: "and", src: `fun f (a int, b int) -> int { a & b }`, op: "andq", want: `^andq %rsi, %\w+$`},
+		{name: "or", src: `fun f (a int, b int) -> int { a | b }`, op: "orq", want: `^orq %rsi, %\w+$`},
+		{name: "xor", src: `fun f (a int, b int) -> int { a ^ b }`, op: "xorq", want: `^xorq %rsi, %\w+$`},
+		{name: "not", src: `fun f (a int) -> int { ~a }`, op: "notq", want: `^notq %\w+$`},
+		{name: "narrow and", src: `fun f (a int8, b int8) -> int8 { a & b }`, op: "andb", want: `^andb %sil, %\w+$`},
+		{name: "narrow not", src: `fun f (a uint16) -> uint16 { ~a }`, op: "notw", want: `^notw %\w+$`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			asm := requireGeneratesAssembly(t, tt.src+` fun main () -> int { return 0; }`)
+
+			assert.Regexp(t, tt.want, requireOnly(t, asm, tt.op))
+		})
+	}
+}
+
 func TestCodegen_NarrowDivide_ExtendsIntoALongDivide(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -501,6 +525,9 @@ func TestCodegen_ARM64_Arithmetic_ThreeRegisterWord(t *testing.T) {
 		{name: "add", src: `fun f (a int, b int) -> int { return a + b; }`, want: "add x0, x0, x1"},
 		{name: "subtract", src: `fun f (a int, b int) -> int { return a - b; }`, want: "sub x0, x0, x1"},
 		{name: "multiply", src: `fun f (a int, b int) -> int { return a * b; }`, want: "mul x0, x0, x1"},
+		{name: "bitwise and", src: `fun f (a int, b int) -> int { return a & b; }`, want: "and x0, x0, x1"},
+		{name: "bitwise or", src: `fun f (a int, b int) -> int { return a | b; }`, want: "orr x0, x0, x1"},
+		{name: "bitwise xor", src: `fun f (a int, b int) -> int { return a ^ b; }`, want: "eor x0, x0, x1"},
 	}
 
 	for _, tt := range tests {
@@ -626,6 +653,16 @@ func TestCodegen_ARM64_Negate_IntoWordRegister(t *testing.T) {
 
 	// a arrives in x0, which is also where the result leaves from
 	assert.Contains(t, instructions(asm), "neg x0, x0")
+}
+
+func TestCodegen_ARM64_BitNot_IntoWordRegister(t *testing.T) {
+	asm := requireGeneratesARM64(t, `
+		fun f (a int) -> int { return ~a; }
+		fun main () -> int { return 0; }
+	`)
+
+	// a arrives in x0, which is also where the result leaves from
+	assert.Contains(t, instructions(asm), "mvn x0, x0")
 }
 
 func TestCodegen_ARM64_Conditional_ComparisonBranchesOnFlags(t *testing.T) {

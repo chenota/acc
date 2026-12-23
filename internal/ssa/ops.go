@@ -23,6 +23,9 @@ const (
 	OpSubtract
 	OpMultiply
 	OpDivide
+	OpBitAnd
+	OpBitOr
+	OpBitXor
 	OpEqual
 	OpNotEqual
 	OpLess
@@ -31,6 +34,7 @@ const (
 	OpGreaterEqual
 	OpNegate
 	OpNot
+	OpBitNot
 	OpConvert
 	OpCopy
 	OpStaticCall
@@ -53,7 +57,11 @@ const (
 	OpX64IMUL
 	OpX64IDIV // signed divide
 	OpX64DIV  // unsigned divide
+	OpX64AND
+	OpX64OR
+	OpX64XOR
 	OpX64NEG
+	OpX64NOT     // flips every bit
 	OpX64MOVSX   // sign-extends its operand to v's width
 	OpX64MOVZX   // zero-extends its operand to v's width
 	OpX64MOVLQZX // zero-extends a long to a quad
@@ -78,7 +86,11 @@ const (
 	OpARM64MUL
 	OpARM64SDIV // signed divide
 	OpARM64UDIV // unsigned divide
+	OpARM64AND
+	OpARM64ORR
+	OpARM64EOR
 	OpARM64NEG
+	OpARM64MVN  // flips every bit
 	OpARM64SXTB // sign-extends a byte to v's width
 	OpARM64SXTH // sign-extends a halfword to v's width
 	OpARM64UXTB // zero-extends a byte to v's width
@@ -185,6 +197,9 @@ var opcodeTable = [...]opInfo{
 	OpSubtract:     {name: "Subtract", args: 2},
 	OpMultiply:     {name: "Multiply", args: 2, associative: true},
 	OpDivide:       {name: "Divide", args: 2},
+	OpBitAnd:       {name: "BitAnd", args: 2, associative: true},
+	OpBitOr:        {name: "BitOr", args: 2, associative: true},
+	OpBitXor:       {name: "BitXor", args: 2, associative: true},
 	OpEqual:        {name: "Equal", args: 2, cond: CondEQ},
 	OpNotEqual:     {name: "NotEqual", args: 2, cond: CondNE},
 	OpLess:         {name: "Less", args: 2, cond: CondLT},
@@ -193,6 +208,7 @@ var opcodeTable = [...]opInfo{
 	OpGreaterEqual: {name: "GreaterEqual", args: 2, cond: CondGE},
 	OpNegate:       {name: "Negate", args: 1},
 	OpNot:          {name: "Not", args: 1},
+	OpBitNot:       {name: "BitNot", args: 1},
 	OpConvert:      {name: "Convert", args: 1},
 	OpCopy:         {name: "Copy", args: 1},
 	OpStaticCall:   {name: "StaticCall", args: variadic, aux: auxFunc, call: true, noResult: true},
@@ -219,7 +235,11 @@ var opcodeTable = [...]opInfo{
 	*/
 	OpX64IDIV:        {name: "X64IDIV", args: 2, reg: divideRegs, clobberFlags: true},
 	OpX64DIV:         {name: "X64DIV", args: 2, reg: divideRegs, clobberFlags: true},
+	OpX64AND:         {name: "X64AND", args: 2, reg: regInfo{twoAddress: true}, clobberFlags: true},
+	OpX64OR:          {name: "X64OR", args: 2, reg: regInfo{twoAddress: true}, clobberFlags: true},
+	OpX64XOR:         {name: "X64XOR", args: 2, reg: regInfo{twoAddress: true}, clobberFlags: true},
 	OpX64NEG:         {name: "X64NEG", args: 1, reg: regInfo{twoAddress: true}, clobberFlags: true},
+	OpX64NOT:         {name: "X64NOT", args: 1, reg: regInfo{twoAddress: true}},
 	OpX64MOVSX:       {name: "X64MOVSX", args: 1},
 	OpX64MOVZX:       {name: "X64MOVZX", args: 1},
 	OpX64MOVLQZX:     {name: "X64MOVLQZX", args: 1},
@@ -242,7 +262,11 @@ var opcodeTable = [...]opInfo{
 	OpARM64MUL:      {name: "ARM64MUL", args: 2},
 	OpARM64SDIV:     {name: "ARM64SDIV", args: 2},
 	OpARM64UDIV:     {name: "ARM64UDIV", args: 2},
+	OpARM64AND:      {name: "ARM64AND", args: 2},
+	OpARM64ORR:      {name: "ARM64ORR", args: 2},
+	OpARM64EOR:      {name: "ARM64EOR", args: 2},
 	OpARM64NEG:      {name: "ARM64NEG", args: 1},
+	OpARM64MVN:      {name: "ARM64MVN", args: 1},
 	OpARM64SXTB:     {name: "ARM64SXTB", args: 1},
 	OpARM64SXTH:     {name: "ARM64SXTH", args: 1},
 	OpARM64UXTB:     {name: "ARM64UXTB", args: 1},
