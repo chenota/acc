@@ -1,0 +1,21 @@
+fun shl (a int, n uint) -> int { a << n }
+fun shr (a int, n uint) -> int { a >> n }
+fun shr_unsigned (a uint, n uint) -> uint { a >> n }
+
+fun main () -> int {
+    if shl(3, 4) != 48 {
+        1
+    } elif shr(48, 4) != 3 {
+        2
+    } elif shr(-16, 2) != -4 {
+        3
+    } elif shr(-1, 63) != -1 {
+        4
+    } elif shr_unsigned(0xffff_ffff_ffff_ffff, 63) != 1 {
+        5
+    } elif shl(5, 0) != 5 {
+        6
+    } else {
+        9
+    }
+}

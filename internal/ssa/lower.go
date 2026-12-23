@@ -53,18 +53,25 @@ func lowerComparison(v *Value, cmp, set Op) {
 	v.setCond(cond)
 }
 
-// maskNarrowCount wraps the count of a shift of anything narrower than 32 bits, since the hardware wraps every count to
-// 32 or 64 bits
-func maskNarrowCount(v *Value, and Op) {
-	if v.Type.Size() >= 4 {
+// lowerShift has v shift by a constant with imm, or by a register with reg.
+func lowerShift(v *Value, reg, imm, and Op) {
+	count := v.Args[1]
+
+	if count.IsConstant() {
+		v.Op = imm
+		v.setArgs(v.Args[0])
+		v.setConst(count.Const() & shiftMask(v.Type))
+		v.Block.Func.removeIfDead(count)
 		return
 	}
 
-	count := v.Args[1]
-	mask := v.Block.Func.insertValueBefore(v, and, count.Type, v.Block)
-	mask.setArgs(count)
-	mask.setConst(shiftMask(v.Type))
-	v.setArg(1, mask)
+	v.Op = reg
+	if v.Type.Size() < 4 {
+		mask := v.Block.Func.insertValueBefore(v, and, count.Type, v.Block)
+		mask.setArgs(count)
+		mask.setConst(shiftMask(v.Type))
+		v.setArg(1, mask)
+	}
 }
 
 func lowerBranch(b *Block) {

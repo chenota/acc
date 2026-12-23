@@ -1,0 +1,25 @@
+fun by_itself (x uint) -> uint { x << x }
+fun value_in_count_register (a uint, b uint, c uint, value uint) -> uint { value >> b }
+
+fun crowded (a uint, b uint, c uint, d uint, e uint, f uint, n uint) -> uint {
+    let g = a << n;
+    let h = b << g;
+    let i = c << d;
+    let j = d << c;
+    let k = e << f;
+    let l = f << e;
+    let m = n << a;
+    a + b + c + d + e + f + g + h + i + j + k + l + m + n
+}
+
+fun main () -> int {
+    if by_itself(3) != 24 {
+        1
+    } elif value_in_count_register(0, 3, 0, 80) != 10 {
+        2
+    } elif crowded(1, 2, 3, 4, 5, 6, 1) != 626 {
+        3
+    } else {
+        9
+    }
+}

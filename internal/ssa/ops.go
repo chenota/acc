@@ -66,6 +66,9 @@ const (
 	OpX64SHL
 	OpX64SAR // arithmetic right shift
 	OpX64SHR // logical right shift
+	OpX64SHLconst
+	OpX64SARconst
+	OpX64SHRconst
 	OpX64NEG
 	OpX64NOT     // flips every bit
 	OpX64MOVSX   // sign-extends its operand to v's width
@@ -99,6 +102,9 @@ const (
 	OpARM64LSL
 	OpARM64ASR // arithmetic right shift
 	OpARM64LSR // logical right shift
+	OpARM64LSLconst
+	OpARM64ASRconst
+	OpARM64LSRconst
 	OpARM64NEG
 	OpARM64MVN  // flips every bit
 	OpARM64SXTB // sign-extends a byte to v's width
@@ -261,6 +267,9 @@ var opcodeTable = [...]opInfo{
 	OpX64SHL:         {name: "X64SHL", args: 2, reg: x64ShiftRegs, clobberFlags: true},
 	OpX64SAR:         {name: "X64SAR", args: 2, reg: x64ShiftRegs, clobberFlags: true},
 	OpX64SHR:         {name: "X64SHR", args: 2, reg: x64ShiftRegs, clobberFlags: true},
+	OpX64SHLconst:    {name: "X64SHLconst", args: 1, aux: auxConst, reg: regInfo{twoAddress: true}, clobberFlags: true},
+	OpX64SARconst:    {name: "X64SARconst", args: 1, aux: auxConst, reg: regInfo{twoAddress: true}, clobberFlags: true},
+	OpX64SHRconst:    {name: "X64SHRconst", args: 1, aux: auxConst, reg: regInfo{twoAddress: true}, clobberFlags: true},
 	OpX64NEG:         {name: "X64NEG", args: 1, reg: regInfo{twoAddress: true}, clobberFlags: true},
 	OpX64NOT:         {name: "X64NOT", args: 1, reg: regInfo{twoAddress: true}},
 	OpX64MOVSX:       {name: "X64MOVSX", args: 1},
@@ -292,6 +301,9 @@ var opcodeTable = [...]opInfo{
 	OpARM64LSL:      {name: "ARM64LSL", args: 2},
 	OpARM64ASR:      {name: "ARM64ASR", args: 2},
 	OpARM64LSR:      {name: "ARM64LSR", args: 2},
+	OpARM64LSLconst: {name: "ARM64LSLconst", args: 1, aux: auxConst},
+	OpARM64ASRconst: {name: "ARM64ASRconst", args: 1, aux: auxConst},
+	OpARM64LSRconst: {name: "ARM64LSRconst", args: 1, aux: auxConst},
 	OpARM64NEG:      {name: "ARM64NEG", args: 1},
 	OpARM64MVN:      {name: "ARM64MVN", args: 1},
 	OpARM64SXTB:     {name: "ARM64SXTB", args: 1},

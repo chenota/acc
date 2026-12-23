@@ -406,6 +406,9 @@ var x64ShiftOps = map[ssa.Op]X64Op{
 var x64ConstOps = map[ssa.Op]X64Op{
 	ssa.OpX64ANDconst: X64AND,
 	ssa.OpX64XORconst: X64XOR,
+	ssa.OpX64SHLconst: X64SHL,
+	ssa.OpX64SARconst: X64SAR,
+	ssa.OpX64SHRconst: X64SHR,
 }
 
 var x64UnaryOps = map[ssa.Op]X64Op{
@@ -485,7 +488,7 @@ func (x64) value(e *emitter[X64Inst], v *ssa.Value) error {
 			X64Inst{Op: X64MOV, Size: size, Src: toOperand(v.Args[0]), Dst: toOperand(v)},
 			X64Inst{Op: x64UnaryOps[v.Op], Size: size, Dst: toOperand(v)},
 		)
-	case ssa.OpX64ANDconst, ssa.OpX64XORconst:
+	case ssa.OpX64ANDconst, ssa.OpX64XORconst, ssa.OpX64SHLconst, ssa.OpX64SARconst, ssa.OpX64SHRconst:
 		e.emit(
 			X64Inst{Op: X64MOV, Size: size, Src: toOperand(v.Args[0]), Dst: toOperand(v)},
 			X64Inst{Op: x64ConstOps[v.Op], Size: size, Src: x64Imm(v.Const()), Dst: toOperand(v)},

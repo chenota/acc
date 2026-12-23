@@ -435,6 +435,9 @@ var arm64BinaryOps = map[ssa.Op]ARM64Op{
 var arm64ConstOps = map[ssa.Op]ARM64Op{
 	ssa.OpARM64ANDconst: ARM64AND,
 	ssa.OpARM64EORconst: ARM64EOR,
+	ssa.OpARM64LSLconst: ARM64LSL,
+	ssa.OpARM64ASRconst: ARM64ASR,
+	ssa.OpARM64LSRconst: ARM64LSR,
 }
 
 var arm64UnaryOps = map[ssa.Op]ARM64Op{
@@ -504,7 +507,7 @@ func (arm64) value(e *emitter[ARM64Inst], v *ssa.Value) error {
 		e.emit(ARM64Inst{Op: ARM64CMP, Size: arm64RegSize(v.Args[0].Type.Size()), Args: [3]ARM64Operand{arm64Reg(v.Args[0].Loc.Reg), arm64Reg(v.Args[1].Loc.Reg)}})
 	case ssa.OpARM64CSET:
 		e.emit(ARM64Inst{Op: ARM64CSET, Size: arm64RegSize(size), Args: [3]ARM64Operand{arm64Reg(v.Loc.Reg), arm64Cond(arm64Conds[v.Cond()])}})
-	case ssa.OpARM64ANDconst, ssa.OpARM64EORconst:
+	case ssa.OpARM64ANDconst, ssa.OpARM64EORconst, ssa.OpARM64LSLconst, ssa.OpARM64ASRconst, ssa.OpARM64LSRconst:
 		e.emit(ARM64Inst{Op: arm64ConstOps[v.Op], Size: arm64RegSize(size), Args: [3]ARM64Operand{arm64Reg(v.Loc.Reg), arm64Reg(v.Args[0].Loc.Reg), arm64Imm(v.Const())}})
 	case ssa.OpARM64ADRP:
 		arm64SymAddr(e, v.Loc.Reg, e.funcLabel(v.Func()))

@@ -416,6 +416,27 @@ func TestCodegen_Shift_CountInCL(t *testing.T) {
 	}
 }
 
+func TestCodegen_Shift_ConstantCountIsImmediate(t *testing.T) {
+	tests := []struct {
+		name string
+		src  string
+		op   string
+		want string
+	}{
+		{name: "left", src: `fun f (a int) -> int { a << 3 }`, op: "shlq", want: `^shlq \$3, %\w+$`},
+		{name: "signed right", src: `fun f (a int32) -> int32 { a >> 4 }`, op: "sarl", want: `^sarl \$4, %\w+$`},
+		{name: "unsigned right", src: `fun f (a uint8) -> uint8 { a >> 5 }`, op: "shrb", want: `^shrb \$5, %\w+$`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			asm := requireGeneratesAssembly(t, tt.src+` fun main () -> int { return 0; }`)
+
+			assert.Regexp(t, tt.want, requireOnly(t, asm, tt.op))
+		})
+	}
+}
+
 func TestCodegen_NarrowDivide_ExtendsIntoALongDivide(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -628,6 +649,26 @@ func TestCodegen_ARM64_NarrowShiftRight_ExtendsOnlyItsValue(t *testing.T) {
 
 			assertContainsSeq(t, asm, tt.want...)
 			assert.Empty(t, withMnemonic(asm, "uxtb"), "the count's upper bits are masked off anyway")
+		})
+	}
+}
+
+func TestCodegen_ARM64_Shift_ConstantCountIsImmediate(t *testing.T) {
+	tests := []struct {
+		name string
+		src  string
+		want string
+	}{
+		{name: "left", src: `fun f (a int) -> int { a << 3 }`, want: "lsl x0, x0, #3"},
+		{name: "signed right", src: `fun f (a int32) -> int32 { a >> 4 }`, want: "asr w0, w0, #4"},
+		{name: "unsigned right", src: `fun f (a uint8) -> uint8 { a >> 5 }`, want: "lsr w0, w0, #5"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			asm := requireGeneratesARM64(t, tt.src+` fun main () -> int { return 0; }`)
+
+			assert.Contains(t, instructions(asm), tt.want)
 		})
 	}
 }

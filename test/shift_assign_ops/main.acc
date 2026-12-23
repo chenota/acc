@@ -1,0 +1,10 @@
+fun update (p *uint8, n uint) {
+    *p <<= n;
+    *p >>= 2;
+}
+
+fun main () -> uint8 {
+    let x uint8 = 0b1001_0011;
+    update(&x, 1);
+    x
+}

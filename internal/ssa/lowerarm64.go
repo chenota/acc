@@ -31,15 +31,14 @@ func lowerValueARM64(v *Value) {
 	case OpBitXor:
 		v.Op = OpARM64EOR
 	case OpShl:
-		maskNarrowCount(v, OpARM64ANDconst)
-		v.Op = OpARM64LSL
+		lowerShift(v, OpARM64LSL, OpARM64LSLconst, OpARM64ANDconst)
 	case OpShr:
 		// nothing narrower than a word has a register, so the bits shifted in have to come from filling the word
 		arm64ExtendNarrowArg(v, 0)
-		maskNarrowCount(v, OpARM64ANDconst)
-		v.Op = OpARM64ASR
 		if v.Type.IsUnsigned() {
-			v.Op = OpARM64LSR
+			lowerShift(v, OpARM64LSR, OpARM64LSRconst, OpARM64ANDconst)
+		} else {
+			lowerShift(v, OpARM64ASR, OpARM64ASRconst, OpARM64ANDconst)
 		}
 	case OpNegate:
 		v.Op = OpARM64NEG

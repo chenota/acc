@@ -1,0 +1,27 @@
+fun shl (a int) -> int { a << 3 }
+fun shr (a int) -> int { a >> 63 }
+fun shr8 (a uint8) -> uint8 { a >> 7 }
+fun signed8 (a int8) -> int8 { a << 4 >> 4 }
+fun wraps8 (a uint8) -> uint8 { a << (4 + 5) }
+fun wraps32 (a uint32) -> uint32 { a >> (30 + 2) }
+fun shared (a uint) -> uint { let n uint = 2; (a << n) + (n << a) + n }
+
+fun main () -> int {
+    if shl(5) != 40 {
+        1
+    } elif shr(-5) != -1 {
+        2
+    } elif shr8(200) != 1 {
+        3
+    } elif signed8(0x0f) != -1 {
+        4
+    } elif wraps8(3) != 6 {
+        5
+    } elif wraps32(77) != 77 {
+        6
+    } elif shared(3) != 30 {
+        7
+    } else {
+        9
+    }
+}

@@ -15,7 +15,7 @@ func fitInt(t *types.Type, n int64) int64 {
 	return n << shift >> shift
 }
 
-// shiftMask is what a count is anded with to wrap it to the width of the integer type t, which is always a power of two
+// shiftMask is what a count is anded with to wrap it to the width of the integer type t
 func shiftMask(t *types.Type) int64 {
 	return int64(8*t.Size() - 1)
 }

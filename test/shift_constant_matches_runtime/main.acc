@@ -1,0 +1,7 @@
+fun shl (a uint8, n uint) -> uint8 { a << n }
+
+fun main () -> int {
+    let a uint8 = 3;
+    let n uint = 9;
+    if a << (4 + 5) == shl(a, 9) && a << n == 6 { 9 } else { 1 }
+}

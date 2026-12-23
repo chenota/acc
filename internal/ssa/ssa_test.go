@@ -692,6 +692,42 @@ func TestLower_WideShiftLeavesItsCount(t *testing.T) {
 	}
 }
 
+// TestLower_ConstantShiftCountIsAnImmediate covers a constant count moving into the shift itself, wrapped to its width
+func TestLower_ConstantShiftCountIsAnImmediate(t *testing.T) {
+	tests := []struct {
+		name   string
+		target *target.Target
+		src    string
+		want   Op
+		count  int64
+	}{
+		{"x64 left", target.X64SysV, `fun f (a int) -> int { a << 3 }`, OpX64SHLconst, 3},
+		{"x64 signed right", target.X64SysV, `fun f (a int32) -> int32 { a >> 31 }`, OpX64SARconst, 31},
+		{"x64 unsigned right", target.X64SysV, `fun f (a uint) -> uint { a >> 63 }`, OpX64SHRconst, 63},
+		{"x64 narrow count wraps", target.X64SysV, `fun f (a uint8) -> uint8 { a << (4 + 5) }`, OpX64SHLconst, 1},
+		{"x64 wide count wraps", target.X64SysV, `fun f (a int) -> int { a >> (60 + 6) }`, OpX64SARconst, 2},
+		{"arm64 left", target.ARM64AAPCS, `fun f (a int) -> int { a << 3 }`, OpARM64LSLconst, 3},
+		{"arm64 signed right", target.ARM64AAPCS, `fun f (a int32) -> int32 { a >> 31 }`, OpARM64ASRconst, 31},
+		{"arm64 unsigned right", target.ARM64AAPCS, `fun f (a uint) -> uint { a >> 63 }`, OpARM64LSRconst, 63},
+		{"arm64 narrow count wraps", target.ARM64AAPCS, `fun f (a uint8) -> uint8 { a << (4 + 5) }`, OpARM64LSLconst, 1},
+		{"arm64 wide count wraps", target.ARM64AAPCS, `fun f (a int) -> int { a >> (60 + 6) }`, OpARM64ASRconst, 2},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := requireFunc(t, requireBuildSSAFor(t, tt.target, tt.src), "f")
+
+			shift := throughCopies(requireReturned(t, f.Entry))
+			require.Equal(t, tt.want, shift.Op)
+			require.Len(t, shift.Args, 1)
+			assert.Equal(t, tt.count, shift.Const())
+
+			constants := slices.DeleteFunc(slices.Clone(f.Entry.Values), func(v *Value) bool { return !v.IsConstant() })
+			assert.Empty(t, constants, "nothing else reads the count")
+		})
+	}
+}
+
 // TestLower_ComparisonBecomesMachineOp covers each generic comparison reaching allocation as its target's own op
 func TestLower_ComparisonBecomesMachineOp(t *testing.T) {
 	tests := []struct {

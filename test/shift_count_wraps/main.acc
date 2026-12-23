@@ -1,0 +1,23 @@
+fun shl8 (a uint8, n uint) -> uint8 { a << n }
+fun shr8 (a int8, n uint8) -> int8 { a >> n }
+fun shl16 (a uint16, n uint32) -> uint16 { a << n }
+fun shl32 (a uint32, n uint) -> uint32 { a << n }
+fun shr64 (a uint, n uint8) -> uint { a >> n }
+
+fun main () -> int {
+    if shl8(1, 9) != 2 {
+        1
+    } elif shl8(5, 8) != 5 {
+        2
+    } elif shr8(-128, 17) != -64 {
+        3
+    } elif shl16(1, 20) != 16 {
+        4
+    } elif shl32(1, 33) != 2 {
+        5
+    } elif shr64(16, 66) != 4 {
+        6
+    } else {
+        9
+    }
+}
