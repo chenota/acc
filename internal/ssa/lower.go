@@ -57,6 +57,7 @@ func lowerComparison(v *Value, cmp, set Op) {
 func lowerShift(v *Value, reg, imm, and Op) {
 	count := v.Args[1]
 
+	// TODO: When I figure out arithmetic semantics this may need to go away
 	if count.IsConstant() {
 		v.Op = imm
 		v.setArgs(v.Args[0])
